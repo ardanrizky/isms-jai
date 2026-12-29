@@ -35,6 +35,7 @@ export async function GET(request: NextRequest) {
     const [
       proceduresRevision, proceduresApprovedMonth, photoPending, specialPending,
       visitsToday, visitorsInside, acknowledged, employeesDepartments, revisionDocs,
+      docStatusRows, totalDocs, totalPhoto, totalItForms, totalSpecial, totalVisits, visits7DaysRows,
     ] = await Promise.all([
       count("SELECT count(*)::int AS n FROM procedure_documents WHERE approval_status = 'rejected'"),
       count(`SELECT count(DISTINCT a.document_id)::int AS n FROM procedure_approvals a JOIN procedure_documents d ON d.id = a.document_id
@@ -48,7 +49,34 @@ export async function GET(request: NextRequest) {
       query<{ id: number; kind: string; control_no: string; title: string; revision: number }>(
         "SELECT id, kind, control_no, title, revision FROM procedure_documents WHERE approval_status = 'rejected' ORDER BY id DESC LIMIT 6"
       ).then((r) => r.rows).catch(() => []),
+      query<{ status: string; n: number }>(
+        "SELECT COALESCE(approval_status, 'none') AS status, count(*)::int AS n FROM procedure_documents GROUP BY 1"
+      ).then((r) => r.rows).catch(() => []),
+      count('SELECT count(*)::int AS n FROM procedure_documents'),
+      count('SELECT count(*)::int AS n FROM photo_video_requests'),
+      count('SELECT count(*)::int AS n FROM it_form_submissions'),
+      count('SELECT count(*)::int AS n FROM special_area_requests'),
+      count('SELECT count(*)::int AS n FROM vendor_registrations'),
+      query<{ day: string; lobby: number; security: number }>(`
+        WITH days AS (
+          SELECT generate_series(${TODAY_WIB} - interval '6 days', ${TODAY_WIB}, interval '1 day')::date AS d
+        )
+        SELECT
+          to_char(days.d, 'DD/MM') AS day,
+          count(v.id) FILTER (WHERE v.station = 'lobby')::int AS lobby,
+          count(v.id) FILTER (WHERE v.station = 'security')::int AS security
+        FROM days
+        LEFT JOIN vendor_registrations v
+          ON (v.registered_at AT TIME ZONE 'Asia/Jakarta')::date = days.d
+        GROUP BY days.d
+        ORDER BY days.d ASC
+      `).then((r) => r.rows).catch(() => []),
     ])
+
+    const statusMap = new Map(docStatusRows.map((r) => [r.status, Number(r.n) || 0]))
+    const docApproved = (statusMap.get('approved') ?? 0) + (statusMap.get('none') ?? 0)
+    const docPending = statusMap.get('pending') ?? 0
+    const docRejected = statusMap.get('rejected') ?? 0
 
     return NextResponse.json({
       generatedAt: new Date().toISOString(),
@@ -65,6 +93,21 @@ export async function GET(request: NextRequest) {
       visits: { today: visitsToday, inside: visitorsInside },
       review: { months: REVIEW_MONTHS, overdue: review.overdue, soon: review.soon },
       policy: { version: policy.version, label: policy.label, acknowledged, departments: employeesDepartments },
+      charts: {
+        docStatus: [
+          { key: 'approved', label: 'Disahkan / Aktif', value: docApproved },
+          { key: 'pending', label: 'Menunggu Pengesahan', value: docPending },
+          { key: 'rejected', label: 'Perlu Revisi', value: docRejected },
+        ],
+        moduleVolume: [
+          { key: 'documents', label: 'Dokumen Terkendali', value: totalDocs },
+          { key: 'photo', label: 'Izin Foto/Video (F-010)', value: totalPhoto },
+          { key: 'it', label: 'Layanan Divisi IT (F-03)', value: totalItForms },
+          { key: 'special', label: 'Area Special (F-006)', value: totalSpecial },
+          { key: 'visits', label: 'Registrasi Tamu Kiosk', value: totalVisits },
+        ],
+        visits7Days: visits7DaysRows,
+      },
     })
   } catch (error) {
     console.error('[admin/dashboard/GET]', error)

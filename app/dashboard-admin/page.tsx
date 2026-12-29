@@ -17,6 +17,7 @@ import { AdminGate } from '@/components/admin-gate'
 import { AdminActiveCards } from '@/components/kiosk/AdminActiveCards'
 import { QrPendingPanel } from '@/components/admin/QrPendingPanel'
 import { GuestRecapPanel } from '@/components/admin/GuestRecapPanel'
+import { DashboardChartsPanel, type DashboardChartsData } from '@/components/admin/DashboardChartsPanel'
 import { docKindInfo } from '@/lib/document-kinds'
 
 type ReviewItem = { kind: string; kindLabel: string; id: number; controlNo: string; title: string; revision: number | null; effDate: string; dueDate: string; daysLeft: number; href: string }
@@ -32,6 +33,7 @@ type Dashboard = {
   visits: { today: number; inside: number }
   review: { months: number; overdue: ReviewItem[]; soon: ReviewItem[] }
   policy: { version: string; label: string; acknowledged: number; departments: number }
+  charts?: DashboardChartsData
 }
 
 const fmtDate = (v: string) => new Date(v.length === 10 ? `${v}T00:00:00+07:00` : v).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' })
@@ -135,6 +137,8 @@ export default function DashboardAdminPage() {
         <Stat icon={<Users />} label="Tamu / vendor hari ini" value={visits.today} hint={`${visits.inside} masih di dalam area`} />
         <Stat icon={<CheckCircle2 />} label="Disahkan bulan ini" value={procedures.approvedThisMonth} tone="good" href="/prosedur-isms" />
       </div>
+
+      <DashboardChartsPanel charts={data.charts} />
 
       <QrPendingPanel />
 
