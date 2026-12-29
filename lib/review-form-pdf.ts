@@ -43,26 +43,31 @@ const X_TYPE = 400.1
 const X_REASON = 57.1
 const REASON_BASELINE = { new: 361.8, periodic: 341.9, standards: 272.2, regulation: 252.3, request: 232.4 }
 
-// The signature table: three boxes between x = 294.1 … 541.9, y = 58.4 … 156.2.
-const SIGN_BOX_X: Record<ReviewBox, [number, number]> = { approval: [294.1, 376.6], checked: [376.6, 459.3], prepared: [459.3, 541.9] }
-const QR_SIZE = 56
-const QR_TOP = 136 // just under the box's heading
-const DATE_Y = [60.5, 74.5] // the "/ /" line at the bottom of the box
-const DATE_INSET = 4 // the date box starts this far inside the signature box
-// The form's two date slashes sit 27.1 and 51.4 pt from each box's left edge
-// (321.2 / 345.5, 403.9 / 428.1, 486.4 / 510.7). Given from the date box's
-// left edge, for the e-sign engine to write "dd / mm / yy" around them.
+// The signature table: exact vertical column centers read from templates/isms-f-001-001-review.pdf
+// borders (x = 294.12 | 376.70 | 459.31 | 541.90). Vertically centered inside the free
+// corridor between heading bottom (yPdf = 139.03) and "/ /" top (yPdf = 75.00).
+const SIGN_BOX_X: Record<ReviewBox, [number, number]> = {
+  approval: [294.12, 376.70],
+  checked: [376.70, 459.31],
+  prepared: [459.31, 541.90],
+}
+const QR_SIZE = 54
+const CORRIDOR_BOTTOM_Y = 75.0
+const CORRIDOR_TOP_Y = 139.03
+const QR_TOP = (CORRIDOR_BOTTOM_Y + CORRIDOR_TOP_Y) / 2 + QR_SIZE / 2
+const DATE_INSET = 4
+// The form's two date slashes sit 27.1 and 51.4 pt from each box's left edge.
 export const REVIEW_DATE_SLASHES: [number, number] = [27.1 - DATE_INSET, 51.4 - DATE_INSET]
 
-/** Where each box's QR and date go, as the e-sign engine stores them: fractions of the page, top-left origin. */
-export const REVIEW_SIGN_SLOTS: Record<ReviewBox, { page: number; x: number; y: number; w: number; h: number; date: { x: number; y: number; w: number; h: number } }> =
+/** Where each box's QR goes, as the e-sign engine stores them: fractions of the page, top-left origin. */
+export const REVIEW_SIGN_SLOTS: Record<ReviewBox, { page: number; x: number; y: number; w: number; h: number; date: null }> =
   Object.fromEntries((Object.keys(SIGN_BOX_X) as ReviewBox[]).map((box) => {
     const [left, right] = SIGN_BOX_X[box]
     const qrLeft = (left + right) / 2 - QR_SIZE / 2
     return [box, {
       page: 0,
       x: qrLeft / PAGE_W, y: (PAGE_H - QR_TOP) / PAGE_H, w: QR_SIZE / PAGE_W, h: QR_SIZE / PAGE_H,
-      date: { x: (left + DATE_INSET) / PAGE_W, y: (PAGE_H - DATE_Y[1]) / PAGE_H, w: (right - left - 2 * DATE_INSET) / PAGE_W, h: (DATE_Y[1] - DATE_Y[0]) / PAGE_H },
+      date: null,
     }]
   })) as never
 
@@ -85,27 +90,36 @@ export function formatFormDate(value: string | null) {
 // else pasted into a field (an emoji, an arrow, a non-Latin letter) would make
 // drawing fail, so it is shown as "?".
 function printable(value: string) {
-  return value.replace(/[^\x20-\x7E -ÿ–—‘’“”…•]/g, '?')
+  return value.replace(/[^\x0A\x0D\x20-\x7E\u00A0-\u00FF–—‘’“”…•]/g, '?')
 }
 
 function wrap(font: PDFFont, value: string, size: number, widths: number[]): string[] {
   const lines: string[] = []
-  let current = ''
   const widthOf = (text: string) => font.widthOfTextAtSize(text, size)
   const maxAt = () => widths[Math.min(lines.length, widths.length - 1)]
-  for (let word of value.split(/\s+/).filter(Boolean)) {
-    // A "word" wider than a whole line (a long link, a code) is cut across lines.
-    while (widthOf(word) > maxAt()) {
-      if (current) { lines.push(current); current = '' }
-      let cut = word.length - 1
-      while (cut > 1 && widthOf(word.slice(0, cut)) > maxAt()) cut--
-      lines.push(word.slice(0, cut))
-      word = word.slice(cut)
+  const paragraphs = value.split(/\r?\n/)
+  for (const para of paragraphs) {
+    const words = para.split(/\s+/).filter(Boolean)
+    if (!words.length) {
+      if (lines.length && lines[lines.length - 1] !== '') lines.push('')
+      continue
     }
-    const candidate = current ? `${current} ${word}` : word
-    if (current && widthOf(candidate) > maxAt()) { lines.push(current); current = word } else current = candidate
+    let current = ''
+    for (let word of words) {
+      // A "word" wider than a whole line (a long link, a code) is cut across lines.
+      while (widthOf(word) > maxAt()) {
+        if (current) { lines.push(current); current = '' }
+        let cut = word.length - 1
+        while (cut > 1 && widthOf(word.slice(0, cut)) > maxAt()) cut--
+        lines.push(word.slice(0, cut))
+        word = word.slice(cut)
+      }
+      const candidate = current ? `${current} ${word}` : word
+      if (current && widthOf(candidate) > maxAt()) { lines.push(current); current = word } else current = candidate
+    }
+    if (current) lines.push(current)
   }
-  if (current) lines.push(current)
+  while (lines.length && lines[lines.length - 1] === '') lines.pop()
   return lines
 }
 
@@ -119,7 +133,7 @@ const DETAIL_MORE = '… (lanjut di lampiran)'
 /** Lines, type size and line spacing that put the text in the space the form has for it. */
 export function layoutDetail(font: PDFFont, value: string): { lines: string[]; size: number; leading: number; overflow: boolean } {
   const text = printable(value.trim())
-  const capacity = (leading: number) => 2 + Math.floor((ROW.detail2 - DETAIL_GAP - DETAIL_FLOOR) / leading)
+  const capacity = (leading: number) => Math.max(2, 2 + Math.floor((ROW.detail2 - DETAIL_GAP - DETAIL_FLOOR) / leading))
   for (const size of [9.5, 9, 8.5, 8, 7.5, 7]) {
     const leading = size + 1.8
     const lines = text ? wrap(font, text, size, DETAIL_WIDTHS) : []
@@ -130,9 +144,12 @@ export function layoutDetail(font: PDFFont, value: string): { lines: string[]; s
   const leading = size + 1.8
   const lines = wrap(font, text, size, DETAIL_WIDTHS).slice(0, capacity(leading))
   let last = lines[lines.length - 1] ?? ''
-  const width = DETAIL_WIDTHS[1]
-  while (last.length > 1 && font.widthOfTextAtSize(`${last} ${DETAIL_MORE}`, size) > width) last = last.replace(/\s*\S+$/, '')
-  lines[lines.length - 1] = `${last} ${DETAIL_MORE}`
+  const width = DETAIL_WIDTHS[Math.min(lines.length - 1, DETAIL_WIDTHS.length - 1)]
+  while (last.length > 1 && font.widthOfTextAtSize(`${last} ${DETAIL_MORE}`, size) > width) {
+    const trimmed = last.replace(/\s+\S+$/, '')
+    last = trimmed.length < last.length ? trimmed : last.slice(0, -1)
+  }
+  lines[lines.length - 1] = last && font.widthOfTextAtSize(`${last} ${DETAIL_MORE}`, size) <= width ? `${last} ${DETAIL_MORE}` : DETAIL_MORE
   return { lines, size, leading, overflow: true }
 }
 
@@ -164,7 +181,32 @@ async function addDetailPage(pdf: PDFDocument, font: PDFFont, data: ReviewFormDa
   }
 }
 
-export async function buildReviewFormPdf(data: ReviewFormData): Promise<Uint8Array> {
+export type GeneratedReviewForm = {
+  bytes: Uint8Array
+  slots: Partial<Record<ReviewBox, { page: number; x: number; y: number; w: number; h: number; date: null }>>
+  dateSlashes: null
+  confidence: 'high'
+  reason: 'generated_template'
+}
+
+/**
+ * Returns the exact signature slot coordinates for the generated ISMS-F-001-001
+ * template, scoped to the requested columns (e.g. 2-column or 3-column approval).
+ */
+export function reviewSlotsForColumns(
+  columns: ReviewBox[] = ['approval', 'checked', 'prepared'],
+): Partial<Record<ReviewBox, { page: number; x: number; y: number; w: number; h: number; date: null }>> {
+  const result: Partial<Record<ReviewBox, { page: number; x: number; y: number; w: number; h: number; date: null }>> = {}
+  for (const box of columns) {
+    if (REVIEW_SIGN_SLOTS[box]) result[box] = REVIEW_SIGN_SLOTS[box]
+  }
+  return result
+}
+
+export async function buildReviewFormPdfWithSlots(
+  data: ReviewFormData,
+  options?: { columns?: ReviewBox[] },
+): Promise<GeneratedReviewForm> {
   const pdf = await PDFDocument.load(await readFile(path.join(process.cwd(), 'templates', 'isms-f-001-001-review.pdf')))
   const page = pdf.getPage(0)
   const font = await pdf.embedFont(StandardFonts.Helvetica)
@@ -173,7 +215,7 @@ export async function buildReviewFormPdf(data: ReviewFormData): Promise<Uint8Arr
   // Shrinks to fit one line of `maxWidth`, then cuts with an ellipsis.
   const write = (value: string, x: number, y: number, maxWidth: number, size = 10.5) => {
     if (!value) return
-    value = printable(value)
+    value = printable(value).replace(/[\r\n]+/g, ' ')
     let s = size
     while (s > 7 && font.widthOfTextAtSize(value, s) > maxWidth) s -= 0.5
     let shown = value
@@ -195,9 +237,6 @@ export async function buildReviewFormPdf(data: ReviewFormData): Promise<Uint8Arr
   boxInside(X_LEVEL, LEVEL_BASELINE[3])              // ✓ Level 3
   boxInside(X_REASON, REASON_BASELINE.periodic)      // ✓ Review berkala
   boxInside(X_LEVEL, RESULT_BASELINE.revisi)         // ✓ Tidak relevan dan perlu revisi
-  // The signature boxes keep the form's grey "IAA" / "SSA" and "/  /": an
-  // unsigned box looks like the paper form; the QR and the date are written
-  // over them when the approver signs (lib/procedure-esign-pdf.ts).
 
   // ── header block ──
   const lineWidth = 285
@@ -236,12 +275,6 @@ export async function buildReviewFormPdf(data: ReviewFormData): Promise<Uint8Arr
   if (data.result === 'ditarik') write(formatFormDate(data.withdrawnFrom), 420, ROW.withdrawn, 100)
 
   // ── detail revisi ──
-  // The form has two dotted lines: a full one, then a short one beside the
-  // signature table. A longer text carries on under the second line, in the
-  // blank space left of the signature boxes (nothing is drawn there, so the
-  // form's layout stays as printed), in smaller type when that makes it fit.
-  // What still doesn't fit ends with a pointer to the attached page, which
-  // carries the whole text.
   const detail = layoutDetail(font, data.detailRevisi)
   detail.lines.forEach((line, i) => {
     const y = i === 0 ? ROW.detail1 : i === 1 ? ROW.detail2 : ROW.detail2 - DETAIL_GAP - (i - 1) * detail.leading
@@ -250,5 +283,15 @@ export async function buildReviewFormPdf(data: ReviewFormData): Promise<Uint8Arr
   if (detail.overflow) await addDetailPage(pdf, font, data)
 
   pdf.setTitle(`Form Review & Revisi Dokumen ISMS — ${data.formNo}`)
-  return pdf.save()
+  return {
+    bytes: await pdf.save(),
+    slots: reviewSlotsForColumns(options?.columns),
+    dateSlashes: null,
+    confidence: 'high',
+    reason: 'generated_template',
+  }
+}
+
+export async function buildReviewFormPdf(data: ReviewFormData): Promise<Uint8Array> {
+  return (await buildReviewFormPdfWithSlots(data)).bytes
 }

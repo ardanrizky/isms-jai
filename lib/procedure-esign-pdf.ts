@@ -18,6 +18,7 @@ import { readFile } from 'fs/promises'
 import { PDFDocument, PDFFont, PDFPage, StandardFonts, degrees, rgb } from 'pdf-lib'
 import QRCode from 'qrcode'
 import { STORAGE_ROOT } from '@/lib/storage'
+import { computeQrDrawLayout, qrAnchorInDisplayedSpace } from '@/lib/qr-slot-geometry'
 
 export type SheetStep = {
   roleCode: string
@@ -85,39 +86,15 @@ export function latestTimestamp(values: Array<string | Date | null | undefined>)
   return latest ? latest.toISOString() : null
 }
 
-// The approval date as the paper forms take it: day / month / two-digit year (WIB).
-function dateParts(value: string | Date) {
-  const d = parseValidDate(value)
-  if (!d) return null
-  const part = (options: Intl.DateTimeFormatOptions) => d.toLocaleDateString('en-GB', { timeZone: APP_TIME_ZONE, ...options })
-  return { dd: part({ day: '2-digit' }), mm: part({ month: '2-digit' }), yy: part({ year: '2-digit' }) }
-}
-
-// Writes the date on a form's own "/  /" line: the box is cleared (it lies
-// inside the cell, no ruled line is touched), then day, month and year go
-// before, between and after two slashes drawn at the form's positions — so it
-// reads the same whether or not the stored file still shows the placeholders.
-function drawSlashDate(page: PDFPage, box: { x: number; y: number; w: number; h: number }, slashes: [number, number], value: string | Date, f: PDFFont) {
-  const parts = dateParts(value)
-  if (!parts) return
-  const a = displayedToPdf(page, box.x, box.y)
-  const b = displayedToPdf(page, box.x + box.w, box.y + box.h)
-  const left = Math.min(a.x, b.x), bottom = Math.min(a.y, b.y)
-  const width = Math.abs(b.x - a.x), height = Math.abs(b.y - a.y)
-  if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) return
-  page.drawRectangle({ x: left, y: bottom, width, height, color: rgb(1, 1, 1), borderWidth: 0 })
-  const size = Math.max(4, Math.min(9.5, height * 0.72))
-  const baseline = bottom + (height - size * 0.72) / 2
-  const slashW = f.widthOfTextAtSize('/', size)
-  const gap = 2.2
-  const { dd, mm, yy } = parts
-  const [s1, s2] = [left + slashes[0], left + slashes[1]]
-  const put = (text: string, x: number) => page.drawText(safe(text), { x, y: baseline, size, font: f, color: INK })
-  put('/', s1)
-  put('/', s2)
-  put(dd, s1 - gap - f.widthOfTextAtSize(dd, size))
-  put(mm, (s1 + slashW + s2) / 2 - f.widthOfTextAtSize(mm, size) / 2)
-  put(yy, s2 + slashW + gap)
+function displayedDimensions(page: PDFPage) {
+  const cb = page.getCropBox()
+  const rotation = ((page.getRotation().angle % 360) + 360) % 360
+  const sideways = rotation === 90 || rotation === 270
+  return {
+    rotation,
+    dispW: sideways ? cb.height : cb.width,
+    dispH: sideways ? cb.width : cb.height,
+  }
 }
 
 // Maps a point given as fractions of the page AS DISPLAYED (so /Rotate is
@@ -308,9 +285,7 @@ export async function buildProcedureSignedPdf(data: SheetData): Promise<Uint8Arr
       if (step.status === 'approved' && step.verificationCode) {
         const dataUrl = await QRCode.toDataURL(`${data.verifyBase}${step.verificationCode}`, { margin: 1, width: 320, errorCorrectionLevel: 'M' })
         const img = await pdf.embedPng(Buffer.from(dataUrl.split(',')[1], 'base64'))
-        page.drawImage(img, { x: colX[2] + (cols[2].w - QR) / 2, y: y - 8 - QR, width: QR, height: QR })
-        centered(step.verificationCode, colX[2], cols[2].w, y - 8 - QR - 10, 6.5, font, MUTED)
-        centered('Disetujui secara elektronik', colX[2], cols[2].w, y - 8 - QR - 19, 6, italic, GREEN)
+        page.drawImage(img, { x: colX[2] + (cols[2].w - QR) / 2, y: y - (ROW_H + QR) / 2, width: QR, height: QR })
       } else {
         const label = step.status === 'rejected' ? 'MINTA REVISI' : step.status === 'pending' ? 'Menunggu' : 'Antri'
         centered(label, colX[2], cols[2].w, mid - 3, step.status === 'rejected' ? 10 : 9, step.status === 'rejected' ? bold : italic, step.status === 'rejected' ? RED : MUTED)
@@ -374,31 +349,32 @@ export async function buildProcedureSignedPdf(data: SheetData): Promise<Uint8Arr
     const img = await pdf.embedPng(Buffer.from(dataUrl.split(',')[1], 'base64'))
     for (const slot of placements) {
       const target = pdf.getPage(slot.page)
-      const a = displayedToPdf(target, slot.x, slot.y)
-      const b = displayedToPdf(target, slot.x + slot.w, slot.y + slot.h)
-      const left = Math.min(a.x, b.x), right = Math.max(a.x, b.x)
-      const bottom = Math.min(a.y, b.y), top = Math.max(a.y, b.y)
-      if (!Number.isFinite(left) || !Number.isFinite(right) || !Number.isFinite(bottom) || !Number.isFinite(top)) continue
-      const upright = (((target.getRotation().angle % 360) + 360) % 360) === 0
-      // Leave room for the code line under the QR when the box is tall enough.
-      const labelH = upright && top - bottom > 46 ? 7 : 0
-      const size = Math.max(12, Math.min(right - left, top - bottom - labelH) * 0.94)
-      if (!Number.isFinite(size) || size <= 0) continue
-      const qrX = left + (right - left - size) / 2
-      const qrY = bottom + labelH + (top - bottom - labelH - size) / 2
+      const { rotation, dispW, dispH } = displayedDimensions(target)
+      const dispBoxW = slot.w * dispW
+      const dispBoxH = slot.h * dispH
+      const layout = computeQrDrawLayout(dispBoxW, dispBoxH, false, slot.noQr === true)
+
       // A placement can be the approval date alone (slot.noQr): no QR drawn there.
-      if (!slot.noQr) target.drawImage(img, { x: qrX, y: qrY, width: size, height: size })
-      if (labelH && !slot.noQr) {
-        const label = safe(step.verificationCode)
-        const fs = Math.max(3, Math.min(5.5, (right - left) / Math.max(1, label.length * 0.55)))
-        if (Number.isFinite(fs) && fs > 0) {
-          target.drawText(label, { x: left + (right - left - font.widthOfTextAtSize(label, fs)) / 2, y: bottom + 1.5, size: fs, font, color: MUTED })
-        }
+      if (!slot.noQr) {
+        if (!Number.isFinite(layout.size) || layout.size <= 0) continue
+        const anchor = qrAnchorInDisplayedSpace(slot, dispW, dispH, layout)
+        const qrAt = displayedToPdf(target, anchor.uBl, anchor.vBl)
+        target.drawImage(img, {
+          x: qrAt.x,
+          y: qrAt.y,
+          width: layout.size,
+          height: layout.size,
+          ...(rotation !== 0 ? { rotate: degrees(rotation) } : {}),
+        })
       }
-      // Approval date in the same row's TANGGAL cell, when a box is set for it.
+      // Approval date only when explicitly placed in a separate TANGGAL box (never inside the QR box).
       if (slot.date && step.decidedAt && Number.isFinite(slot.date.x) && Number.isFinite(slot.date.y) && slot.date.w > 0 && slot.date.h > 0) {
-        if (data.dateSlashes && upright) drawSlashDate(target, slot.date, data.dateSlashes, step.decidedAt, font)
-        else drawDisplayedText(target, slot.date, fmtDate(step.decidedAt), font)
+        const overlapsQrBox = !slot.noQr &&
+          slot.date.x < slot.x + slot.w && slot.date.x + slot.date.w > slot.x &&
+          slot.date.y < slot.y + slot.h && slot.date.y + slot.date.h > slot.y
+        if (!overlapsQrBox) {
+          drawDisplayedText(target, slot.date, fmtDate(step.decidedAt), font)
+        }
       }
     }
   }
@@ -442,7 +418,13 @@ export async function buildProcedureSignedPdf(data: SheetData): Promise<Uint8Arr
   if (data.status === 'approved') {
     const stamp = 'Disahkan secara elektronik via Portal ISMS - pindai QR tanda tangan untuk verifikasi'
     pdf.getPages().slice(0, originalPages).forEach((p) => {
-      p.drawText(stamp, { x: 18, y: 8, size: 6.5, font: italic, color: GREEN })
+      const { rotation, dispW, dispH } = displayedDimensions(p)
+      if (rotation === 0) {
+        p.drawText(stamp, { x: 18, y: 8, size: 6.5, font: italic, color: GREEN })
+      } else {
+        const at = displayedToPdf(p, 18 / dispW, (dispH - 8) / dispH)
+        p.drawText(stamp, { x: at.x, y: at.y, size: 6.5, font: italic, color: GREEN, rotate: degrees(rotation) })
+      }
     })
   }
 

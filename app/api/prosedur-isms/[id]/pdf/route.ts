@@ -14,7 +14,6 @@ import { reviewBoxesForRoles } from '@/lib/review-form'
 import { getAdminFromRequest, getIsmsAdminFromRequest } from '@/lib/auth'
 import { buildProcedureSignedPdf, latestTimestamp, toJakartaIsoDate } from '@/lib/procedure-esign-pdf'
 import { docKindInfo, type DocKind } from '@/lib/document-kinds'
-import { REVIEW_DATE_SLASHES } from '@/lib/review-form-pdf'
 
 // 07-Jul-26 — the way the header writes its "Tanggal" (WIB).
 const HEADER_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
@@ -82,9 +81,14 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     // ?preview=1 (ISM Admin only): every role shown as signed with a sample QR,
     // to check the QR placement before anyone has actually approved.
     const preview = request.nextUrl.searchParams.get('preview') === '1' && !!getIsmsAdminFromRequest(request)
-    // A sheet uploaded before QR spots were placed automatically gets them now.
+    // Auto-place QR spots whenever needed: for boxed templates, Form Reviews,
+    // or any document that already has an approved step without a saved slot yet
+    // (so a signed PDF never renders an approved box empty).
     const boxed = !reviewPart && usesSignatureBoxes(doc.kind as DocKind)
-    if (!reviewPart && (boxed || doc.kind === 'review_form')) await autoPlaceSlots(doc.id)
+    const hasApprovedStep = steps.some((s) => s.status === 'approved')
+    if (!reviewPart && (boxed || doc.kind === 'review_form' || hasApprovedStep)) {
+      await autoPlaceSlots(doc.id, 'document')
+    }
     // The initials row under the boxes: the approvers chosen for this document
     // (a box nobody signs in is left blank). Skipped when the row isn't found.
     // A document without e-sign, or whose positions match none of the boxes
@@ -106,7 +110,17 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     // The Form Review is signed by its own positions (Prepared / Checked / Approval); a form
     // attached before it had them was signed by the document's approvers.
     const reviewSigners = (doc.review_roles ?? []).length ? steps.filter((s) => doc.review_roles.includes(s.role_code)) : steps
+    let savedReviewSlots = reviewPart ? await slotsFor(doc.id, doc.review_form_path!) : []
+    if (reviewPart && !savedReviewSlots.length && reviewSigners.length) {
+      await autoPlaceSlots(doc.id, 'review')
+      savedReviewSlots = await slotsFor(doc.id, doc.review_form_path!)
+    }
     const reviewLayout = reviewPart ? await reviewFormSlots(doc.review_form_path!, reviewSigners.map((s) => ({ code: s.role_code, title: s.role_title }))) : null
+    const docSlots = !reviewPart ? await slotsFor(doc.id, doc.file_path) : []
+    const previewDocSlots = !reviewPart && preview && !docSlots.length && steps.length
+      ? await detectDefaultSlots(doc.file_path, steps.map((s) => s.role_code)).catch(() => [])
+      : docSlots
+
     const bytes = await buildProcedureSignedPdf({
       kindLabel: docKindInfo(doc.kind).label,
       controlNo: doc.control_no,
@@ -119,11 +133,10 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
         ? { roleCode: s.role_code, roleTitle: s.role_title, name: s.approver_name ?? '-', status: 'approved' as const, decidedAt: new Date().toISOString(), verificationCode: 'PRATINJAU', note: null }
         : { roleCode: s.role_code, roleTitle: s.role_title, name: s.approver_name ?? '-', status: s.status, decidedAt: s.decided_at, verificationCode: s.verification_code, note: s.decision_note }),
       verifyBase: await verifyBaseUrl(request.nextUrl.origin),
-      slots: reviewLayout ? reviewLayout.slots : await slotsFor(doc.id, doc.file_path),
-      // Form Review: the date goes on the form's own "/  /" line under the QR, around its slashes.
-      dateSlashes: reviewLayout ? reviewLayout.dateSlashes ?? REVIEW_DATE_SLASHES
-        : doc.kind === 'review_form' ? (await detectReviewFormLayout(doc.file_path).catch(() => null))?.dateSlashes ?? REVIEW_DATE_SLASHES
-          : null,
+      slots: reviewPart
+        ? (savedReviewSlots.length ? savedReviewSlots : reviewLayout?.slots ?? [])
+        : previewDocSlots,
+      dateSlashes: null,
       initials,
       effDateStamp,
     })
