@@ -112,6 +112,9 @@ function displayedToPdf(page: PDFPage, u: number, v: number) {
 
 // Draws one line of text centred in a box given in displayed-page fractions,
 // sized to fit, and rotated with the page so it reads upright on screen.
+// Clears a tight backdrop behind the text itself (strictly inside `box`) so
+// any pre-printed "/ /" placeholder behind a date is cleanly replaced without
+// touching table border lines.
 function drawDisplayedText(page: PDFPage, box: { x: number; y: number; w: number; h: number }, value: string, f: PDFFont) {
   const label = safe(value)
   const cb = page.getCropBox()
@@ -121,8 +124,28 @@ function drawDisplayedText(page: PDFPage, box: { x: number; y: number; w: number
   const dispH = sideways ? cb.width : cb.height
   const boxW = box.w * dispW
   const boxH = box.h * dispH
-  const size = Math.max(4, Math.min(9, boxH * 0.45, (boxW * 0.92) / Math.max(f.widthOfTextAtSize(label, 1), 1)))
+  const size = Math.max(4, Math.min(8.5, boxH * 0.58, (boxW * 0.90) / Math.max(f.widthOfTextAtSize(label, 1), 1)))
   const textW = f.widthOfTextAtSize(label, size)
+  if (boxW > 3 && boxH > 3) {
+    const padX = Math.min(3, (boxW - textW) / 2 - 0.5)
+    const padY = Math.min(1.5, (boxH - size) / 2 - 0.5)
+    const maskW = Math.min(boxW - 1.5, textW + Math.max(0, padX * 2))
+    const maskH = Math.min(boxH - 1.5, size + Math.max(0, padY * 2))
+    if (maskW > 1 && maskH > 1) {
+      const uMask = box.x + (boxW - maskW) / 2 / dispW
+      const vMaskBl = box.y + (boxH + maskH) / 2 / dispH
+      const maskAt = displayedToPdf(page, uMask, vMaskBl)
+      page.drawRectangle({
+        x: maskAt.x,
+        y: maskAt.y,
+        width: maskW,
+        height: maskH,
+        color: rgb(1, 1, 1),
+        borderWidth: 0,
+        ...(rotation !== 0 ? { rotate: degrees(rotation) } : {}),
+      })
+    }
+  }
   // Baseline start, in displayed fractions: horizontally centred, the
   // cap height roughly centred on the box's middle.
   const u = box.x + (boxW - textW) / 2 / dispW

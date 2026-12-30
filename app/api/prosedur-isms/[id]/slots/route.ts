@@ -12,7 +12,7 @@ import { getIsmsAdminFromRequest } from '@/lib/auth'
 import { query } from '@/lib/db'
 import { logActivity } from '@/lib/activity-log'
 import { approvalHeld, autoPlaceSlots, autoPlacesEveryQr, currentStepsFor, ensureApprovalSchema, listRoles, parseSlots, releaseIfPlaced, saveSlots, setSlotMeta, slotsFor } from '@/lib/procedure-approval'
-import { detectReviewFormLayoutWithDetails, detectSignatureSlotsWithDetails } from '@/lib/auto-slots'
+import { detectReviewFormLayoutWithDetails, detectSignatureSlotsWithDetails, detectSuggestedDateBoxes } from '@/lib/auto-slots'
 import { reviewBoxesForRoles } from '@/lib/review-form'
 import { isDocKind } from '@/lib/document-kinds'
 
@@ -85,8 +85,10 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
           const spot = boxes[i] ? details.layout?.slots[boxes[i]!] : undefined
           return spot ? [{ ...spot, role_code: role.code, date: null }] : []
         })
+        const suggestedDates = await detectSuggestedDateBoxes(doc.review_form_path, detected)
         return NextResponse.json({
           slots: detected,
+          suggestedDates,
           hasText: details.reason !== 'scanned_no_text',
           confidence: details.confidence,
           reason: details.reason,
@@ -98,10 +100,12 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
         await autoPlaceSlots(doc.id, 'review')
         slots = await slotsFor(doc.id, doc.review_form_path)
       }
+      const suggestedDates = await detectSuggestedDateBoxes(doc.review_form_path, slots)
       return NextResponse.json({
         document: { id: doc.id, kind: doc.kind, control_no: doc.control_no, title: doc.title, revision: doc.revision, file_path: doc.review_form_path },
         roles,
         slots,
+        suggestedDates,
         editableRoles: reviewRoleCodes,
         held: false,
         part: 'review',
@@ -111,18 +115,24 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     const roles = await resolveRoles(doc, doc.approval_roles)
     if (detectOnly) {
       const details = await detectSignatureSlotsWithDetails(doc.file_path, roles.map((r) => ({ code: r.code, title: r.title })))
+      const detected = details.slots.map((s) => ({ ...s, date: null }))
+      const suggestedDates = await detectSuggestedDateBoxes(doc.file_path, detected)
       return NextResponse.json({
-        slots: details.slots.map((s) => ({ ...s, date: null })),
+        slots: detected,
+        suggestedDates,
         hasText: details.reason !== 'scanned_no_text',
         confidence: details.confidence,
         reason: details.reason,
         part: 'document',
       })
     }
+    const slots = await slotsFor(doc.id, doc.file_path)
+    const suggestedDates = await detectSuggestedDateBoxes(doc.file_path, slots)
     return NextResponse.json({
       document: { id: doc.id, kind: doc.kind, control_no: doc.control_no, title: doc.title, revision: doc.revision, file_path: doc.file_path },
       roles,
-      slots: await slotsFor(doc.id, doc.file_path),
+      slots,
+      suggestedDates,
       editableRoles: doc.approval_roles,
       held: await approvalHeld(doc.id),
       part: 'document',

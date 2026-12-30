@@ -8,6 +8,7 @@ vi.mock('server-only', () => ({}))
 
 import {
   computeQrDrawLayout,
+  defaultDateBoxBelow,
   formatSlotConfidenceReason,
   normalizeSquareBox,
   qrAnchorInDisplayedSpace,
@@ -18,6 +19,7 @@ import {
   detectNamedTableSlots,
   detectReviewFormLayoutWithDetails,
   detectSignatureSlotsWithDetails,
+  detectSuggestedDateBoxes,
   extractVectorSegments,
   reviewFormLayout,
   slotsFromHeadings,
@@ -693,6 +695,87 @@ describe('UX: friendly slot confidence messages & pre-approval QR preview', () =
       }
     } finally {
       await fs.promises.rm(pdfAbs, { force: true }).catch(() => {})
+    }
+  })
+
+  it('places TGL as a compact horizontal box below QR (prioritizing / / row, never overflowing right)', async () => {
+    // 1) Pure geometry helper keeps box compact horizontal & strictly below QR inside column bounds
+    const qrSlot = { x: 0.657, y: 0.84, w: 0.09, h: 0.064 }
+    const box = defaultDateBoxBelow(qrSlot, {
+      pageRatio: 841.68 / 595.2,
+      slashY: 0.9244,
+      colLeft: 376.7 / 595.2,
+      colRight: 459.31 / 595.2,
+      bottomLimit: 783.34 / 841.68,
+    })
+    expect(box.y).toBeGreaterThanOrEqual(qrSlot.y + qrSlot.h)
+    expect(box.x).toBeGreaterThan(376.7 / 595.2)
+    expect(box.x + box.w).toBeLessThan(459.31 / 595.2)
+    expect(box.y + box.h).toBeLessThan(783.34 / 841.68)
+    expect(box.w * 595.2).toBeGreaterThan(box.h * 841.68 * 2.5) // compact horizontal shape
+
+    // 2) Server suggestion & final PDF stamping on official Form Review template
+    const tplSrc = path.join(process.cwd(), 'templates', 'isms-f-001-001-review.pdf')
+    await fs.promises.mkdir(path.join(STORAGE_ROOT, 'documents'), { recursive: true })
+    const tplRel = `documents/__test_tgl_below_${Date.now()}.pdf`
+    const tplAbs = path.join(STORAGE_ROOT, tplRel)
+    try {
+      await fs.promises.copyFile(tplSrc, tplAbs)
+      const detected = await detectSignatureSlotsWithDetails(tplRel, [
+        { code: 'SSA', title: 'System Security Administrator' },
+        { code: 'IAA', title: 'Information Assets Administrator' },
+      ])
+      expect(detected.slots).toHaveLength(2)
+
+      const suggested = await detectSuggestedDateBoxes(tplRel, detected.slots)
+      const iaaSlot = detected.slots.find((s) => s.role_code === 'IAA')!
+      const ssaSlot = detected.slots.find((s) => s.role_code === 'SSA')!
+      const iaaDate = suggested['IAA@0']
+      const ssaDate = suggested['SSA@0']
+      expect(iaaDate).toBeDefined()
+      expect(ssaDate).toBeDefined()
+
+      // Strictly inside their own columns, below QR, above bottom border, no horizontal overlap
+      expect(iaaDate.x).toBeGreaterThan(294.12 / 595.2)
+      expect(iaaDate.x + iaaDate.w).toBeLessThan(376.7 / 595.2)
+      expect(ssaDate.x).toBeGreaterThan(376.7 / 595.2)
+      expect(ssaDate.x + ssaDate.w).toBeLessThan(459.31 / 595.2)
+      expect(iaaDate.y).toBeGreaterThan(iaaSlot.y + iaaSlot.h)
+      expect(ssaDate.y).toBeGreaterThan(ssaSlot.y + ssaSlot.h)
+      expect(ssaDate.y + ssaDate.h).toBeLessThan(783.34 / 841.68)
+
+      // Stamp PDF with those below-QR date boxes and confirm decided date renders cleanly
+      const stamped = await buildProcedureSignedPdf({
+        kindLabel: 'Form Review Dokumen',
+        controlNo: 'TEST-DATE',
+        title: 'Form Review Date Below',
+        revision: 0,
+        effDate: '2026-12-30',
+        filePath: tplRel,
+        status: 'approved',
+        verifyBase: 'https://isms.example/v?code=',
+        steps: [
+          { roleCode: 'SSA', roleTitle: 'System Security Administrator', name: 'Ika', status: 'approved', decidedAt: '2026-12-30T03:00:00.000Z', verificationCode: 'PRS-10-SSA', note: null },
+          { roleCode: 'IAA', roleTitle: 'Information Assets Administrator', name: 'Teguh', status: 'approved', decidedAt: '2026-12-30T03:00:00.000Z', verificationCode: 'PRS-10-IAA', note: null },
+        ],
+        slots: [
+          { ...ssaSlot, date: ssaDate },
+          { ...iaaSlot, date: iaaDate },
+        ],
+      })
+
+      const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs')
+      const parsed = await pdfjs.getDocument({ data: new Uint8Array(stamped), disableFontFace: true, useSystemFonts: false, isEvalSupported: false, verbosity: 0 }).promise
+      try {
+        const tc = await (await parsed.getPage(1)).getTextContent()
+        const text = tc.items.map((it) => ('str' in it ? it.str : '')).join(' ')
+        expect(text).toContain('30 Des 2026')
+        expect(text).not.toContain('PRS-10-')
+      } finally {
+        await parsed.destroy().catch(() => {})
+      }
+    } finally {
+      await fs.promises.rm(tplAbs, { force: true }).catch(() => {})
     }
   })
 })
