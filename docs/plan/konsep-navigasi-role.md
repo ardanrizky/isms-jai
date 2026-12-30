@@ -18,13 +18,14 @@ Semua role:
 3. Tidak langsung dilempar ke halaman kiosk. Opsional: admin bisa diberi pilihan "Langsung ke dashboard".
 4. Logout dari mana pun → redirect ke beranda `/`, bukan tetap di URL kiosk/form login kiosk.
 
-## Akun Admin Security (role `lobby`, dulu Admin Lobby; role `security` dihapus)
+## Akun Security (dulu Admin Lobby; role `lobby`, role `security` dihapus)
 
-Admin Lobby dan Pos Security isinya sama → role `security` dihapus, Admin Lobby di-rename menjadi **Admin Security** (role internal tetap `lobby`; lihat `02` & `05`).
+Admin Lobby dan Pos Security isinya sama; role `security` dihapus dan Admin Lobby di-rename menjadi **Security** (role internal tetap `lobby`; lihat `02` & `05`).
 
 - Login di `/login` → diarahkan ke beranda `/`.
+- Pos Security dan Pengaturan Pos dihapus; seluruh fungsi kiosk digabung ke halaman Security.
 - Navbar menampilkan menu khusus:
-  - "Kunjungan / Daftarkan Tamu" (Visitor, Vendor, Affiliate)
+  - "Kunjungan / Daftarkan Tamu" (Visitor, Vendor, Supplier, Affiliate)
   - Daftar tamu hari ini **dari semua akun departemen/section**
   - Cek/konfirmasi kedatangan tamu pre-registration, scan kartu, dll
 - Klik menu → masuk halaman kerja kiosk (tampilan penuh ala lobby/security).
@@ -39,7 +40,7 @@ Admin Lobby dan Pos Security isinya sama → role `security` dihapus, Admin Lobb
   - "Daftar Tamu Section"
   - "Dokumen Section" — upload + approval
 - Form tamu section tersimpan dengan penanda section (mis. `PGA/IR`).
-- Admin Security bisa melihat daftar tamu pre-registration itu saat tamu datang (cek/konfirmasi kedatangan), tidak perlu input ulang.
+- Security bisa melihat daftar tamu pre-registration itu saat tamu datang (cek/konfirmasi kedatangan), tidak perlu input ulang.
 - Section tetap bisa lihat beranda/Basic Policy, tapi tidak bisa lihat data section lain (filter di API, bukan cuma sembunyikan menu).
 
 ## Peta halaman awal & akses beranda

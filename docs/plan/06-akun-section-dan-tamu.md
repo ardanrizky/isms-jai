@@ -13,7 +13,7 @@ Setiap section/departemen (contoh `PGA/IR`, `PGA/QSA`, `PGA/HR`, dst.) punya aku
 
 1. Mengisi form registrasi tamu yang akan datang (pre-registration) — tipe **Visitor, Vendor, Affiliate** (3 opsi).
 2. Data tamu jelas menunjuk section tujuan (mis. `PGA/IR`).
-3. Akun **Admin Security** (dulu Admin Lobby; Pos Security dihapus/merget) bisa melihat **semua** daftar tamu pre-registration dari semua akun departemen dan mengecek/memverifikasi saat tamu datang, sehingga tidak menumpuk input manual di security.
+3. Akun **Security** (dulu Admin Lobby; Pos Security dihapus/digabung) bisa melihat **semua** daftar tamu pre-registration dari semua akun departemen dan mengecek/memverifikasi saat tamu datang, sehingga tidak menumpuk input manual di security.
 4. Akun section juga menjadi tempat upload dokumen yang perlu di-approve atasan (detail di task `07`).
 
 ## Kondisi sekarang (perlu diverifikasi)
