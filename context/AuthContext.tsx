@@ -10,6 +10,7 @@ import {
   useState,
   type ReactNode,
 } from 'react'
+import { useRouter } from 'next/navigation'
 import { API_BASE_PATH } from '@/lib/config'
 import type { LoginScope } from '@/lib/login-scope'
 
@@ -44,6 +45,7 @@ type AuthContextValue = {
 const AuthContext = createContext<AuthContextValue | undefined>(undefined)
 
 export function AuthProvider({ children }: { children: ReactNode }) {
+  const router = useRouter()
   const [sessionUser, setAdminUser] = useState<AdminUser | null>(null)
   const [isLoading, setIsLoading] = useState(true)
   const adminUser = sessionUser && sessionUser.role !== 'approver' ? sessionUser : null
@@ -68,11 +70,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     checkAuth()
   }, [checkAuth])
 
-  // Proactively detect an expired/revoked session (JWT past its 8h maxAge,
-  // or an admin account deleted while logged in) instead of waiting for the
-  // next full page load — every admin-only view reads `adminUser` from this
-  // context, so clearing it here reactively drops the user back to the
-  // login gate (AdminGate / KioskLoginForm) app-wide without extra plumbing.
+  // Proactively detect an expired/revoked session instead of waiting for the next full page load. Clearing it drops admin-only views back to their login gate.
   useEffect(() => {
     if (!sessionUser) return
     const interval = setInterval(checkAuth, 5 * 60 * 1000)
@@ -106,7 +104,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const logout = useCallback(async () => {
     await fetch(`${API_BASE_PATH}/api/auth/logout`, { method: 'POST' })
     setAdminUser(null)
-  }, [])
+    router.replace('/')
+  }, [router])
 
   const value = useMemo<AuthContextValue>(
     () => ({

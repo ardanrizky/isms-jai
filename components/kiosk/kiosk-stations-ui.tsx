@@ -42,9 +42,12 @@ export function StationOff({ station, isIsmAdmin }: { station: 'lobby' | 'securi
           Semua pendaftaran tamu, vendor dan supplier sekarang dipusatkan di <strong className="text-foreground">{NAMES[other]}</strong>.
           {' '}Pos ini bisa diaktifkan kembali oleh Admin ISMS di Pengaturan Pos.
         </p>
-        {!isIsmAdmin && (
-          <button type="button" onClick={() => logout()} className="mt-6 inline-flex items-center gap-2 rounded-full border border-border px-4 py-2 text-sm font-semibold text-foreground hover:bg-secondary"><LogOut className="size-4" /> Keluar</button>
-        )}
+        <div className="mt-6 flex flex-wrap justify-center gap-2">
+          <Link href="/" className="inline-flex items-center gap-2 rounded-full bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground hover:opacity-90">Beranda</Link>
+          {!isIsmAdmin && (
+            <button type="button" onClick={() => logout()} className="inline-flex items-center gap-2 rounded-full border border-border px-4 py-2 text-sm font-semibold text-foreground hover:bg-secondary"><LogOut className="size-4" /> Keluar</button>
+          )}
+        </div>
         {isIsmAdmin && (
           <div className="mt-6 flex flex-wrap justify-center gap-2">
             <Link href={otherPath} className="inline-flex items-center gap-2 rounded-full bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground hover:opacity-90">Buka {NAMES[other]}</Link>

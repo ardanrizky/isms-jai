@@ -10,6 +10,7 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
+import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
 import { ArrowDownUp, Ban, Briefcase, Camera, Check, Download, KeyRound, LogOut, Pencil, RotateCcw, ScanLine, ShieldAlert, ShieldCheck, Trash2, Truck, Undo2, UserPlus, Users, X } from 'lucide-react'
 import { useAuth } from '@/context/AuthContext'
@@ -992,6 +993,7 @@ export function SecurityView() {
         {/* On a phone the two buttons shrink to their icons. */}
         <div className="flex flex-shrink-0 items-center gap-2">
           <span className="hidden text-xs text-primary-foreground/75 sm:inline">{adminUser?.username}</span>
+          <Link href="/" className="rounded-md border border-primary-foreground/20 px-2.5 py-2 text-xs transition-colors hover:bg-primary-foreground/10 sm:px-3">Beranda</Link>
           <KioskThemePicker station="security" />
           <button onClick={() => setPasswordModalOpen(true)} aria-label="Ganti Password" title="Ganti Password" className="flex items-center gap-1.5 rounded-md border border-primary-foreground/20 px-2.5 py-2 text-xs transition-colors hover:bg-primary-foreground/10 sm:px-3">
             <KeyRound className="size-4" /><span className="hidden sm:inline">Ganti Password</span>

@@ -1,25 +1,20 @@
 'use client'
 
-import { useRef } from 'react'
-import { useRouter } from 'next/navigation'
+import { Suspense, useRef } from 'react'
+import { useRouter, useSearchParams } from 'next/navigation'
 import Link from 'next/link'
 import { Home } from 'lucide-react'
 import { AuthSplitLogin } from '@/components/auth-shell'
 import type { AdminUser } from '@/context/AuthContext'
 
-export default function LoginPage() {
+function LoginContent() {
   const router = useRouter()
+  const searchParams = useSearchParams()
   const usernameRef = useRef<HTMLInputElement>(null)
 
-  const handleSuccess = (user: AdminUser) => {
-    const destination = {
-      ism_admin: '/dashboard-admin',
-      lobby: '/admin-lobby',
-      security: '/admin-pos-security',
-      approver: user.department ? '/kelola-permintaan-foto-video' : '/persetujuan-saya',
-      it: '/kelola-izin-alat-it',
-    }[user.role]
-    router.push(destination)
+  const handleSuccess = (_user: AdminUser) => {
+    const next = searchParams.get('next')
+    router.push(next?.startsWith('/') && !next.startsWith('//') ? next : '/')
   }
 
   return (
@@ -48,5 +43,13 @@ export default function LoginPage() {
         }
       />
     </main>
+  )
+}
+
+export default function LoginPage() {
+  return (
+    <Suspense fallback={<main className="min-h-screen bg-background" />}>
+      <LoginContent />
+    </Suspense>
   )
 }

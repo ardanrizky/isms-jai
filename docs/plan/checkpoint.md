@@ -6,7 +6,7 @@ Update file ini setiap task selesai atau ada perubahan status.
 
 | # | Task | File | Status | Pemilik | Mulai | Selesai | Catatan |
 |---|---|---|---|---|---|---|---|
-| 1 | Perbaikan Login | `01-perbaikan-login.md` | Dikerjakan | A | | | login dept/section selesai; sisa logout/kiosk/redirect beranda |
+| 1 | Perbaikan Login | `01-perbaikan-login.md` | Review | A | | | login dept/section, login gate, redirect tujuan, logout, dan alur kiosk selesai; menunggu verifikasi manual + commit |
 | 2 | Rename Admin Lobby → Admin Security | `02-rename-admin-lobby-security.md` | Belum mulai | A | | | menunggu klarifikasi istilah |
 | 3 | Kotak QR & Form Review | `03-kotak-qr-dan-review.md` | Belum mulai | B | | | |
 | 4 | Direct Link Folder/File | `04-direct-link-folder-file.md` | Belum mulai | A | | | |
@@ -21,7 +21,8 @@ Legenda status: `Belum mulai` · `Dikerjakan` · `Review` · `Selesai` · `Ditun
 | Tanggal | Task | Perubahan | Commit |
 |---|---|---|---|
 | - | - | Dokumen rencana dibuat | - |
-| 2026-12-30 | 1 | Login pakai dropdown Departemen + Section, binding akun ke dept/section, migrasi 0048, form kelola-admin | - |
+| 2026-12-30 | 1 | Login pakai dropdown Departemen + Section, binding akun ke dept/section, migrasi 0048, form kelola-admin | a864ac3 |
+| 2026-12-30 | 1 | Beranda publik, login gate dengan `next`, kiosk memakai login utama, logout ke `/`, tombol Beranda kiosk, Next.js 16.5.3 | - |
 
 ## Branch & PR
 

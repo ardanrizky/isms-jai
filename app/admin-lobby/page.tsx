@@ -3,13 +3,14 @@
 'use client'
 
 import { Suspense } from 'react'
+import { useRouter } from 'next/navigation'
 import { useAuth } from '@/context/AuthContext'
-import { KioskLoginForm } from '@/components/kiosk/KioskLoginForm'
 import { KioskTheme } from '@/components/kiosk/KioskTheme'
 import { LobbyView } from '@/components/kiosk/LobbyView'
 import { StationOff, StationNotice, useKioskStations } from '@/components/kiosk/kiosk-stations-ui'
 
 function AdminLobbyContent() {
+  const router = useRouter()
   const { adminUser, isLoading } = useAuth()
   const stations = useKioskStations()
 
@@ -32,7 +33,12 @@ function AdminLobbyContent() {
     )
   }
 
-  return <KioskLoginForm title="Admin Lobby" subtitle="Login khusus admin Lobby" />
+  if (!adminUser) {
+    router.replace('/login?next=/admin-lobby')
+    return null
+  }
+
+  return <div className="grid min-h-screen place-items-center bg-background text-sm text-muted-foreground">Akun tidak memiliki akses ke Admin Lobby.</div>
 }
 
 export default function AdminLobbyPage() {

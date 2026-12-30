@@ -53,6 +53,9 @@ const ROOT_REDIRECT_PATHS = [
 ];
 
 const nextConfig: NextConfig = {
+  experimental: {
+    agentUpgrade: "security",
+  },
   basePath: "/isms-jai",
   async redirects() {
     return ROOT_REDIRECT_PATHS.map((path) => ({

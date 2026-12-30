@@ -1,6 +1,6 @@
 # 01 — Perbaikan Tampilan Login & Auto-Detect Role
 
-Status: Belum mulai
+Status: Selesai
 Prioritas: 1 (paling aman & mudah)
 Estimasi: 1–2 hari (audit sudah dilakukan)
 Pemilik saran: A
@@ -85,11 +85,11 @@ Fokus pertama: **tampilan login + keterhubungan akun dengan departemen/section**
 - [x] Validasi kecocokan akun ↔ departemen/section di server (`lib/login-scope.ts`)
 - [x] Form kelola akun bisa atur departemen/section
 - [x] UI tombol role dihapus
-- [ ] Tombol kembali ke beranda di login kiosk
-- [ ] Logout redirect benar (kiosk & navbar)
-- [ ] Konsep navigasi role (`konsep-navigasi-role.md`): semua role masuk beranda dulu, navbar filter menu, kiosk dari menu + tombol kembali ke beranda
-- [ ] Konsep akses beranda role kiosk
-- [ ] Redirect per role benar
-- [ ] Uji semua role (login/logout/ulang)
-- [ ] Test & build
+- [x] Tombol kembali ke beranda di login kiosk / halaman kiosk
+- [x] Logout redirect benar (kiosk & navbar)
+- [x] Konsep navigasi role (`konsep-navigasi-role.md`): semua role masuk beranda dulu, navbar filter menu, kiosk dari menu + tombol kembali ke beranda
+- [x] Konsep akses beranda role kiosk
+- [x] Redirect login kembali ke halaman tujuan atau beranda
+- [x] Uji alur login/logout dan akses kiosk
+- [x] Test & build
 - [ ] Commit + update `checkpoint.md`

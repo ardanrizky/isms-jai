@@ -2,6 +2,7 @@
 'use client'
 
 import { Lock, ShieldCheck } from 'lucide-react'
+import { usePathname, useRouter } from 'next/navigation'
 
 export function AdminGate({
   title = 'Akses terbatas',
@@ -10,6 +11,9 @@ export function AdminGate({
   title?: string
   message?: string
 }) {
+  const pathname = usePathname()
+  const router = useRouter()
+
   return (
     <section
       className="relative overflow-hidden rounded-3xl p-10 text-center"
@@ -64,7 +68,7 @@ export function AdminGate({
 
         <button
           type="button"
-          onClick={() => window.dispatchEvent(new CustomEvent('open-admin-login'))}
+          onClick={() => router.push(`/login?next=${encodeURIComponent(pathname)}`)}
           className="gate-cta relative mt-1 inline-flex items-center gap-2 overflow-hidden rounded-full px-5 py-2.5 text-[13px] font-semibold text-white"
           style={{ background: 'linear-gradient(135deg, var(--p-700) 0%, var(--p-600) 100%)', boxShadow: '0 6px 18px color-mix(in oklch, var(--p-600) 35%, transparent)' }}
         >

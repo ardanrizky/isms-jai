@@ -3,14 +3,15 @@
 'use client'
 
 import { Suspense } from 'react'
+import { useRouter } from 'next/navigation'
 import { useAuth } from '@/context/AuthContext'
-import { KioskLoginForm } from '@/components/kiosk/KioskLoginForm'
 import { KioskTheme } from '@/components/kiosk/KioskTheme'
 import { SecurityView } from '@/components/kiosk/SecurityView'
 import { LobbyView } from '@/components/kiosk/LobbyView'
 import { StationOff, StationNotice, useKioskStations } from '@/components/kiosk/kiosk-stations-ui'
 
 function AdminPosSecurityContent() {
+  const router = useRouter()
   const { adminUser, isLoading } = useAuth()
   const stations = useKioskStations()
 
@@ -35,7 +36,12 @@ function AdminPosSecurityContent() {
     return <SecurityView />
   }
 
-  return <KioskLoginForm title="Pos Security" subtitle="Login khusus admin Pos Security" />
+  if (!adminUser) {
+    router.replace('/login?next=/admin-pos-security')
+    return null
+  }
+
+  return <div className="grid min-h-screen place-items-center bg-background text-sm text-muted-foreground">Akun tidak memiliki akses ke Pos Security.</div>
 }
 
 export default function AdminPosSecurityPage() {

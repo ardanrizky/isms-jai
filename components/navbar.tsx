@@ -236,7 +236,8 @@ export function Navbar() {
     const onKeyDown = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null
       const typing = !!target && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))
-      if ((event.key.toLowerCase() === 'k' && (event.ctrlKey || event.metaKey)) || (event.key === '/' && !typing)) {
+      const key = typeof event.key === 'string' ? event.key.toLowerCase() : ''
+      if ((key === 'k' && (event.ctrlKey || event.metaKey)) || (key === '/' && !typing)) {
         event.preventDefault()
         setSearchOpen(true)
       }

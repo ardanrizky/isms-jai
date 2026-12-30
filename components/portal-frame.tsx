@@ -122,14 +122,6 @@ export function PortalFrame({ children }: { children: React.ReactNode }) {
   const navigated = useRef(false)
   if (pathname !== initialPath.current) navigated.current = true
 
-  // Confine the lobby/security kiosk roles to their one page, regardless of
-  // what URL they navigate to — the actual guarantee, not just a hidden menu.
-  useEffect(() => {
-    if (isLoading || !adminUser) return
-    const home = adminUser.role === 'lobby' ? KIOSK_ROUTES.lobby : adminUser.role === 'security' ? KIOSK_ROUTES.security : null
-    if (home && pathname !== home) router.replace(home)
-  }, [isLoading, adminUser, pathname, router])
-
   const [departments, setDepartments] = useState<DeptItem[]>([])
 
   useEffect(() => {

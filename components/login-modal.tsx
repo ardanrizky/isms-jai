@@ -9,22 +9,14 @@ import { X } from 'lucide-react'
 import { useEscapeClose } from '@/hooks/useEscapeClose'
 import { useRouter } from 'next/navigation'
 import { AuthSplitLogin } from '@/components/auth-shell'
-import type { AdminUser } from '@/context/AuthContext'
 
 export function LoginModal({ open, onClose }: { open: boolean; onClose: () => void }) {
   const [mounted, setMounted] = useState(false)
   const usernameRef = useRef<HTMLInputElement>(null)
   const router = useRouter()
-  const finish = (user: AdminUser) => {
+  const finish = () => {
     onClose()
-    const destination = {
-      ism_admin: '/dashboard-admin',
-      lobby: '/admin-lobby',
-      security: '/admin-pos-security',
-      approver: user.department ? '/kelola-permintaan-foto-video' : '/persetujuan-saya',
-      it: '/kelola-izin-alat-it',
-    }[user.role]
-    router.push(destination)
+    router.push('/')
   }
   // An Approver account has one page: take it there after signing in. (Read
   // through a ref — the login screen calls this from a timer it set before
