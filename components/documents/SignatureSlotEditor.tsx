@@ -37,7 +37,7 @@ import { API_BASE_PATH } from '@/lib/config'
 import { loadPdfJs } from '@/lib/pdfjs-loader'
 import { PdfPages, loadPageRatios, scrollToPage, scrollToSpot } from '@/components/documents/PdfPages'
 import { useEscapeClose } from '@/hooks/useEscapeClose'
-import { normalizeSquareBox, resizeSquareSlot } from '@/lib/qr-slot-geometry'
+import { defaultDateBoxBelow, normalizeSquareBox, resizeSquareSlot } from '@/lib/qr-slot-geometry'
 import { reviewBoxesForRoles } from '@/lib/review-form'
 
 type Box = { x: number; y: number; w: number; h: number }
@@ -116,10 +116,26 @@ function findDateColumn(phrases: Phrase[]): DateCol | null {
   return null
 }
 
-// Date box for a QR box: same row, inside the TANGGAL column.
-function dateInColumn(slot: Box, col: DateCol): Box {
+// Compact 1-row date box inside the TANGGAL column on the QR's row.
+function dateInColumn(slot: Box, col: DateCol, pageRatio = 1.414): Box {
   const w = col.right - col.left
-  return { x: col.left + w * 0.05, y: slot.y, w: w * 0.9, h: slot.h }
+  const compactH = Math.min(slot.h, Math.max(0.014, (slot.w / pageRatio) * 0.28))
+  return { x: col.left + w * 0.05, y: slot.y + (slot.h - compactH) / 2, w: w * 0.9, h: compactH }
+}
+
+type SlashHint = { cx: number; y: number }
+
+function findSlashHints(phrases: Phrase[]): SlashHint[] {
+  const slashes = phrases.filter((p) => p.text.trim() === '/').sort((a, b) => a.y - b.y || a.cx - b.cx)
+  const hints: SlashHint[] = []
+  for (let i = 0; i < slashes.length - 1; i++) {
+    const a = slashes[i], b = slashes[i + 1]
+    if (Math.abs(a.y - b.y) < 0.008 && b.cx - a.cx > 0.01 && b.cx - a.cx < 0.1) {
+      hints.push({ cx: (a.cx + b.cx) / 2, y: a.y + a.h * 0.85 })
+      i++
+    }
+  }
+  return hints
 }
 
 function detectOnPage(phrases: Phrase[], page: number, roles: Role[], pageRatio: number): Placement[] {
@@ -244,6 +260,8 @@ export function SignatureSlotEditor({ documentId, token, onClose, onSaved, saveL
   // TANGGAL column per page (null = none found / scanned page).
   const [dateCols, setDateCols] = useState<Record<number, DateCol | null>>({})
   const dateColsRef = useRef<Record<number, DateCol | null>>({})
+  const slashHintsRef = useRef<Record<number, SlashHint[]>>({})
+  const suggestedDatesRef = useRef<Record<string, Box>>({})
   // Placements whose date box was dragged by hand: it then keeps its own
   // column and only follows the QR's row.
   const manualDate = useRef<Set<string>>(new Set())
@@ -285,6 +303,7 @@ export function SignatureSlotEditor({ documentId, token, onClose, onSaved, saveL
         setRoles(data.roles)
         setEditableRoles(editable)
         setSlots(saved)
+        suggestedDatesRef.current = (data.suggestedDates as Record<string, Box> | undefined) ?? {}
         setHeld(!approverMode && !!data.held)
         // Straight into drawing for the first position that has no box yet.
         if (!approverMode) setDrawRole((data.roles as Role[]).find((r) => editable.includes(r.code) && !saved.some((s) => s.role_code === r.code))?.code ?? null)
@@ -309,18 +328,22 @@ export function SignatureSlotEditor({ documentId, token, onClose, onSaved, saveL
         // Find the TANGGAL column on every page. A saved QR without a date box
         // stays without one — the date may have been switched off on purpose.
         const cols: Record<number, DateCol | null> = {}
+        const slashes: Record<number, SlashHint[]> = {}
         for (let i = 0; i < loaded.numPages; i++) {
-          cols[i] = findDateColumn(await pagePhrases(loaded, i).catch(() => []))
+          const phrases = await pagePhrases(loaded, i).catch(() => [])
+          cols[i] = findDateColumn(phrases)
+          slashes[i] = findSlashHints(phrases)
           if (cancelled) return
         }
         dateColsRef.current = cols
+        slashHintsRef.current = slashes
         setDateCols(cols)
         // A saved date box that isn't where the TANGGAL column would put it
         // was placed by hand — it keeps its own spot.
         for (const s of saved) {
           const col = cols[s.page]
           if (!s.date || !col) continue
-          const auto = dateInColumn(s, col)
+          const auto = dateInColumn(s, col, pageRatios[s.page] ?? 1.414)
           if (Math.abs(auto.x - s.date.x) + Math.abs(auto.y - s.date.y) + Math.abs(auto.w - s.date.w) > 0.003) manualDate.current.add(s.key)
         }
       } catch (error) {
@@ -345,7 +368,8 @@ export function SignatureSlotEditor({ documentId, token, onClose, onSaved, saveL
     if (!prev.date) return null
     if (manualDate.current.has(prev.key)) return prev.date
     const col = dateColsRef.current[next.page]
-    if (col) return dateInColumn(next, col)
+    const ratio = ratiosRef.current[next.page] ?? 1.414
+    if (col && next.x + next.w <= col.left + 0.01) return dateInColumn(next, col, ratio)
     // Keep matching the QR's height while the two were the same size.
     const h = Math.abs(prev.date.h - prev.h) < 1e-6 ? next.h : prev.date.h
     const x = prev.date.x + (next.x - prev.x)
@@ -360,12 +384,42 @@ export function SignatureSlotEditor({ documentId, token, onClose, onSaved, saveL
   // Plain QR by default — Tanggal approve switch stays OFF unless manually enabled.
   const autoDate = (_slot: Placement): Box | null => null
 
-  // Date box when switched on by hand: its row's TANGGAL cell, else just right of it.
-  const defaultDate = (slot: Placement): Box => {
+  // Date box when switched on by hand: separate TANGGAL column when the QR sits
+  // in Tanda Tangan, else a compact horizontal box directly below the QR
+  // (prioritizing any "/ /" row at the bottom of the cell, never spilling right).
+  const defaultDate = (slot: Placement, siblingSlots: Placement[] = slots): Box => {
+    const ratio = ratiosRef.current[slot.page] ?? 1.414
     const col = dateColsRef.current[slot.page]
-    if (col) return dateInColumn(slot, col)
-    const w = Math.min(slot.w * 1.2, 0.2)
-    return { x: Math.min(slot.x + slot.w + 0.01, 1 - w), y: slot.y, w, h: slot.h }
+    if (col && slot.x + slot.w <= col.left + 0.01) return dateInColumn(slot, col, ratio)
+
+    const slotCx = slot.x + slot.w / 2
+    const serverSuggested = suggestedDatesRef.current[`${slot.role_code}@${slot.page}`]
+    if (
+      serverSuggested &&
+      Math.abs((serverSuggested.x + serverSuggested.w / 2) - slotCx) < Math.max(slot.w, 0.08) &&
+      serverSuggested.y >= slot.y + slot.h * 0.85
+    ) {
+      return serverSuggested
+    }
+
+    const rowSiblings = siblingSlots.filter(
+      (o) => o.page === slot.page && o.role_code !== slot.role_code && Math.abs(o.y - slot.y) < Math.max(slot.h, 0.08),
+    )
+    const leftNeighbor = rowSiblings.filter((o) => o.x + o.w <= slotCx).sort((a, b) => (b.x + b.w) - (a.x + a.w))[0]
+    const rightNeighbor = rowSiblings.filter((o) => o.x >= slotCx).sort((a, b) => a.x - b.x)[0]
+    const colLeft = leftNeighbor ? (leftNeighbor.x + leftNeighbor.w + slot.x) / 2 : null
+    const colRight = rightNeighbor ? (slot.x + slot.w + rightNeighbor.x) / 2 : null
+
+    const slashHit = (slashHintsRef.current[slot.page] ?? [])
+      .filter((h) => Math.abs(h.cx - slotCx) <= Math.max(slot.w * 0.85, 0.07) && h.y > slot.y + slot.h * 0.7 && h.y - (slot.y + slot.h) < 0.14)
+      .sort((a, b) => a.y - b.y)[0]
+
+    return defaultDateBoxBelow(slot, {
+      pageRatio: ratio,
+      slashY: slashHit?.y ?? null,
+      colLeft,
+      colRight,
+    })
   }
 
   const updateSlot = (key: string, next: Partial<Slot>) => {
@@ -603,6 +657,9 @@ export function SignatureSlotEditor({ documentId, token, onClose, onSaved, saveL
         detected = Array.isArray(data.slots)
           ? (data.slots as Placement[]).filter((d) => canEdit(d.role_code)).map((d) => ({ ...d, date: null }))
           : []
+        if (data.suggestedDates && typeof data.suggestedDates === 'object') {
+          suggestedDatesRef.current = { ...suggestedDatesRef.current, ...(data.suggestedDates as Record<string, Box>) }
+        }
         hasText = data.hasText !== false
       } else if (res && !res.ok) {
         const data = await res.json().catch(() => ({}))
@@ -805,7 +862,7 @@ export function SignatureSlotEditor({ documentId, token, onClose, onSaved, saveL
                             </button>
                           )}
                         </span>
-                        <span className="pointer-events-none font-mono text-[10px] font-semibold" style={{ color }}>{sampleDate}</span>
+                        <span className="pointer-events-none max-w-full truncate px-1 font-mono text-[9.5px] font-semibold leading-none" style={{ color }}>{sampleDate}</span>
                         {editable && (
                           <span
                             onPointerDown={(e) => onPointerDown(e, s.key, 'resize', 'date')}

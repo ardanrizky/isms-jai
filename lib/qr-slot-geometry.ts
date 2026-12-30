@@ -98,6 +98,56 @@ export function qrAnchorInDisplayedSpace(
 }
 
 /**
+ * Computes a compact horizontal date box (~1 text line tall) placed BELOW `slot`
+ * within the same column — never to the right into a neighboring column.
+ * Prioritizes a detected `/ /` baseline (`slashY`) at the bottom of the cell when present.
+ */
+export function defaultDateBoxBelow(
+  slot: RectBox,
+  options?: {
+    pageRatio?: number
+    slashY?: number | null
+    colLeft?: number | null
+    colRight?: number | null
+    bottomLimit?: number | null
+  },
+): RectBox {
+  const safeRatio = Number.isFinite(options?.pageRatio) && (options?.pageRatio ?? 0) > 0 ? options!.pageRatio! : 1.414
+  const minH = 0.013
+  const maxH = 0.024
+  // ~14pt on A4 (0.0166) or proportional to QR width when QR is small/large
+  const lineH = Math.min(Math.max((slot.w / safeRatio) * 0.27, minH), maxH)
+
+  let x = slot.x
+  let w = slot.w
+  if (options?.colLeft != null && options?.colRight != null && options.colRight - options.colLeft > 0.02) {
+    const span = options.colRight - options.colLeft
+    const pad = Math.min(0.008, span * 0.06)
+    const maxColW = Math.max(0.02, span - 2 * pad)
+    w = Math.min(Math.max(slot.w, maxColW * 0.92), maxColW)
+    x = Math.min(Math.max((options.colLeft + options.colRight - w) / 2, options.colLeft + pad), options.colRight - pad - w)
+  }
+
+  const minY = slot.y + slot.h + 0.003
+  const maxBottom = options?.bottomLimit != null ? Math.min(0.99, options.bottomLimit - 0.002) : 0.99
+  const availBelow = maxBottom - minY
+  const h = availBelow > 0.008 ? Math.min(lineH, availBelow) : lineH
+
+  let y: number
+  if (options?.slashY != null && Number.isFinite(options.slashY) && options.slashY > minY) {
+    const candY = options.slashY - h * 0.72
+    y = Math.min(Math.max(candY, minY), Math.max(minY, maxBottom - h))
+  } else {
+    const gap = 0.004
+    const candY = slot.y + slot.h + gap
+    y = candY + h <= maxBottom ? candY : Math.max(minY, maxBottom - h)
+  }
+  y = Math.min(Math.max(y, 0), 1 - h)
+  x = Math.min(Math.max(x, 0), 1 - w)
+  return { x, y, w, h }
+}
+
+/**
  * Checks whether template slash offsets `[s1, s2]` fit safely inside `boxWidthPt`.
  * Prevents drawing slash-formatted dates outside a resized or non-template date box.
  */

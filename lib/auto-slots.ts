@@ -16,7 +16,7 @@ import path from 'path'
 import { readFile } from 'fs/promises'
 import { STORAGE_ROOT } from '@/lib/storage'
 import type { SignatureSlot } from '@/lib/procedure-approval'
-import { normalizeSquareBox } from '@/lib/qr-slot-geometry'
+import { defaultDateBoxBelow, normalizeSquareBox } from '@/lib/qr-slot-geometry'
 import { reviewBoxesForRoles } from '@/lib/review-form'
 
 export type DetectionConfidence = 'high' | 'low'
@@ -848,4 +848,112 @@ export async function detectInitials<T extends { title: string }>(filePath: stri
     const role = heading ? roleForHeading(heading, row, roles) : null
     return { ...cell, text: role ? initialsOf(role) || null : null }
   })
+}
+
+export type SuggestedDateMap = Record<string, { x: number; y: number; w: number; h: number }>
+
+/**
+ * Computes compact, non-overlapping default `TGL` box coordinates for existing
+ * slots (used when the admin enables "Tanggal approve" in the slot editor).
+ * Uses a separate TANGGAL column when the QR lies in a "Tanda Tangan" column,
+ * otherwise places a compact 1-line horizontal box directly below the QR
+ * (prioritizing a `/ /` row inside the cell's vertical column bounds).
+ */
+export function suggestDateBoxesFromGeometry(
+  items: TextItem[],
+  vectors: VectorSegments[],
+  slots: { role_code: string; page: number; x: number; y: number; w: number; h: number }[],
+): SuggestedDateMap {
+  const result: SuggestedDateMap = {}
+  const pages = [...new Set(slots.map((s) => s.page))]
+
+  for (const page of pages) {
+    const phrases = groupLinePhrases(items, page)
+    const pageVec = vectors.find((v) => v.page === page)
+    const pageW = phrases[0]?.pageW ?? pageVec?.pageW ?? 595.2
+    const pageH = phrases[0]?.pageH ?? pageVec?.pageH ?? 841.68
+    const pageRatio = pageH / pageW
+
+    // Separate TANGGAL column in "Unit Kerja | NAMA | Tanda Tangan | TANGGAL" tables
+    const dateCols: { ttLeft: number; ttRight: number; tglLeft: number; tglRight: number }[] = []
+    for (const tt of phrases.filter((p) => p.compact === 'TANDATANGAN' || p.compact === 'SIGNATURE')) {
+      const row = phrases.filter((p) => p !== tt && Math.abs(p.cy - tt.cy) < Math.max(p.h, tt.h) * 0.9)
+      const tgl = row.filter((p) => p.cx > tt.cx && /^(TANGGAL|DATE)$/.test(p.compact)).sort((a, b) => a.cx - b.cx)[0]
+      if (!tgl) continue
+      const ttVec = findColumnBounds(pageVec, tt.cx, tt.cy - 0.02, tt.cy + 0.25)
+      const tglVec = findColumnBounds(pageVec, tgl.cx, tgl.cy - 0.02, tgl.cy + 0.25)
+      const ttLeft = ttVec ? ttVec.xLeft : tt.x - tt.w * 0.8
+      const ttRight = ttVec ? ttVec.xRight : (tt.cx + tgl.cx) / 2
+      const tglLeft = tglVec ? tglVec.xLeft : (tt.cx + tgl.cx) / 2
+      const tglRight = tglVec ? tglVec.xRight : Math.min(1, tgl.cx + (tgl.cx - tglLeft))
+      dateCols.push({ ttLeft, ttRight, tglLeft, tglRight })
+    }
+
+    const pageSlashes = items.filter((i) => i.page === page && i.str.trim() === '/')
+
+    for (const slot of slots.filter((s) => s.page === page)) {
+      const slotCx = slot.x + slot.w / 2
+      const slotBottom = slot.y + slot.h
+
+      const matchingDateCol = dateCols.find((dc) => slotCx >= dc.ttLeft && slotCx <= dc.ttRight && slot.x + slot.w <= dc.tglLeft + 0.01)
+      if (matchingDateCol) {
+        const colW = matchingDateCol.tglRight - matchingDateCol.tglLeft
+        const pad = colW * 0.06
+        const h = Math.min(slot.h, Math.max(0.015, 16 / pageH))
+        result[`${slot.role_code}@${page}`] = {
+          x: matchingDateCol.tglLeft + pad,
+          y: slot.y + (slot.h - h) / 2,
+          w: Math.max(0.02, colW - 2 * pad),
+          h,
+        }
+        continue
+      }
+
+      const colBounds = findColumnBounds(pageVec, slotCx, Math.max(0, slot.y - 0.14), Math.min(1, slotBottom + 0.14))
+      const minX = colBounds ? colBounds.xLeft : slotCx - Math.max(slot.w * 0.75, 0.06)
+      const maxX = colBounds ? colBounds.xRight : slotCx + Math.max(slot.w * 0.75, 0.06)
+
+      // Detect "/ /" row inside the same column directly below this QR
+      const slashesBelow = pageSlashes
+        .filter((sl) => sl.cx >= minX && sl.cx <= maxX && sl.y > slotBottom - 0.005 && sl.y - slotBottom < 0.14)
+        .sort((a, b) => a.y - b.y || a.cx - b.cx)
+      const slashLine = slashesBelow.length >= 2
+        ? slashesBelow.filter((sl) => Math.abs(sl.y - slashesBelow[0].y) < 0.006)
+        : []
+      const slashY = slashLine.length >= 2 ? slashLine[0].y : null
+
+      // Bottom horizontal line of the signature cell below the QR
+      let bottomLimit: number | null = null
+      if (pageVec) {
+        const span = maxX - minX
+        const cx = (minX + maxX) / 2
+        const lowerH = pageVec.hLines
+          .filter((h) => h.y > slotBottom + 0.002 && h.y < slotBottom + 0.18 && h.x1 <= cx + span * 0.25 && h.x2 >= cx - span * 0.25 && h.x2 - h.x1 >= span * 0.45)
+          .sort((a, b) => a.y - b.y)[0]
+        if (lowerH) bottomLimit = lowerH.y
+      }
+
+      result[`${slot.role_code}@${page}`] = defaultDateBoxBelow(slot, {
+        pageRatio,
+        slashY,
+        colLeft: colBounds?.xLeft ?? null,
+        colRight: colBounds?.xRight ?? null,
+        bottomLimit,
+      })
+    }
+  }
+  return result
+}
+
+export async function detectSuggestedDateBoxes(
+  filePath: string,
+  slots: { role_code: string; page: number; x: number; y: number; w: number; h: number }[],
+): Promise<SuggestedDateMap> {
+  if (!slots.length) return {}
+  try {
+    const { items, vectors } = await readPageGeometry(filePath)
+    return suggestDateBoxesFromGeometry(items, vectors, slots)
+  } catch {
+    return {}
+  }
 }
