@@ -160,7 +160,7 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
         const visitDate = body.visitDate === undefined ? row.visit_date : parseVisitDate(body.visitDate)
         if (visitDate === undefined) return NextResponse.json({ message: 'Tanggal kunjungan tidak valid.' }, { status: 400 })
         const companions = parseCompanions(body.companions)
-        if (companions === undefined) return NextResponse.json({ message: 'Data orang tambahan tidak valid: nama dan nomor KTP wajib diisi keduanya (maks. 20 orang).' }, { status: 400 })
+        if (companions === undefined) return NextResponse.json({ message: 'Data orang tambahan tidak valid: nama dan nomor KTP wajib diisi keduanya.' }, { status: 400 })
         const securityCardBarcode = typeof body.securityCardBarcode === 'string' && body.securityCardBarcode.trim()
           ? body.securityCardBarcode.trim()
           : (typeof body.barcode === 'string' && body.barcode.trim() ? body.barcode.trim() : null)

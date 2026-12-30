@@ -20,7 +20,7 @@ import { ActiveCardsWidget } from '@/components/kiosk/ActiveCardsWidget'
 import { ScanCardBox } from '@/components/kiosk/ScanCardBox'
 import { KioskThemePicker } from '@/components/kiosk/KioskThemePicker'
 import { ReturnCardDialog } from '@/components/kiosk/ReturnCardDialog'
-import { CompanionsField, IdStatusBadge, MAX_COMPANIONS, ScheduledGuestsBanner, detectIdType, extractIdNumber, formatIdCardValue, formatVisitDate, idStatusText, toCompanionInputs, validateGuestId, type CompanionInput, type IdType } from '@/components/kiosk/guest-form-fields'
+import { CompanionsField, IdStatusBadge, ScheduledGuestsBanner, detectIdType, extractIdNumber, formatIdCardValue, formatVisitDate, idStatusText, toCompanionInputs, validateGuestId, type CompanionInput, type IdType } from '@/components/kiosk/guest-form-fields'
 import { ManualCloseDialog } from '@/components/kiosk/ManualCloseDialog'
 import { ChangePasswordModal } from '@/components/change-password-modal'
 import { ConfirmDialog } from '@/components/confirm-dialog'
@@ -345,8 +345,7 @@ function RegisterModal({ cardType: initialCardType = 'visitor', editing, onClose
                 <button
                   type="button"
                   onClick={() => setCompanions([...companions, { name: '', idNo: '', idType: 'ktp' }])}
-                  disabled={companions.length >= MAX_COMPANIONS}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-primary/30 bg-primary/10 px-2.5 py-1 text-xs font-semibold text-primary transition hover:bg-primary hover:text-primary-foreground disabled:opacity-50"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-primary/30 bg-primary/10 px-2.5 py-1 text-xs font-semibold text-primary transition hover:bg-primary hover:text-primary-foreground"
                 >
                   <UserPlus className="size-3.5" />
                   Tambah Orang
@@ -587,6 +586,14 @@ function RegisterModal({ cardType: initialCardType = 'visitor', editing, onClose
                       </div>
                     </div>
                   ))}
+                  <button
+                    type="button"
+                    onClick={() => setCompanions([...companions, { name: '', idNo: '', idType: 'ktp' }])}
+                    className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-dashed border-primary/40 bg-primary/5 py-2 text-xs font-semibold text-primary transition hover:bg-primary/10"
+                  >
+                    <UserPlus className="size-3.5" />
+                    Tambah Anggota Rombongan (#{companions.length + 2})
+                  </button>
                 </div>
               )}
             </div>
@@ -1128,10 +1135,10 @@ export function SecurityView() {
                         </div>
                         {(r.companions?.length ?? 0) > 0 && (
                           <div className="mt-1 space-y-0.5">
-                            <span className="block text-[10px] font-normal text-muted-foreground">
-                              + {r.companions?.length} rombongan:
+                            <span className="block text-[10px] font-semibold text-muted-foreground">
+                              + {r.companions?.length} rombongan (total {(r.companions?.length ?? 0) + 1} orang):
                             </span>
-                            <div className="flex flex-col gap-0.5 pl-1.5 border-l border-border/80">
+                            <div className="flex max-h-40 flex-col gap-0.5 overflow-y-auto border-l border-border/80 pl-1.5 pr-1">
                               {r.companions?.map((c, idx) => (
                                 <span key={idx} className="text-[10px] text-muted-foreground flex items-center gap-1 flex-wrap">
                                   <span>&bull; {c.name}</span>
