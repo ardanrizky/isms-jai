@@ -109,7 +109,7 @@ export async function POST(request: NextRequest) {
     const sourceLabel = session ? (session.role === 'security' ? 'Pos Security' : session.role === 'lobby' ? 'Lobby' : session.username) : 'Form Aplikasi'
     await recordNotification({
       kind: 'special_new', category: 'special', historyOnly: !!emailError,
-      title: `Izin Area Special baru — ${requesterName}`,
+      title: `Izin Area Special baru: ${requesterName}`,
       body: `${orgCompany} · ${area} · diajukan dari ${sourceLabel}${emailError ? ' · email ke approver gagal' : ''}`,
       href: '/kelola-izin-area-special',
     })

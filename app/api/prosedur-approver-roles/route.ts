@@ -138,7 +138,7 @@ export async function PUT(request: NextRequest) {
 
     let message = 'Perubahan disimpan.'
     if (reassigned.resent) message += ` ${reassigned.resent} permintaan pengesahan yang menunggu telah dikirim ulang ke ${parsed.personName}.`
-    if (reassigned.failed) message += ` ${reassigned.failed} email gagal dikirim — cek email & SMTP.`
+    if (reassigned.failed) message += ` ${reassigned.failed} email gagal dikirim: cek email & SMTP.`
     return NextResponse.json({ roles: await listRoles(old.kind), message })
   } catch (error) {
     console.error('[prosedur-approver-roles/PUT]', error)

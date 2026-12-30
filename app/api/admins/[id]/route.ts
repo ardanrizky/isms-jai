@@ -54,7 +54,7 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
       if (target.role === 'ism_admin' && body.role !== 'ism_admin') {
         const countResult = await query<{ count: string }>("SELECT COUNT(*)::text AS count FROM admins WHERE role = 'ism_admin'")
         if (Number(countResult.rows[0].count) <= 1) {
-          return NextResponse.json({ message: 'Tidak bisa mengubah role — ini satu-satunya akun ism_admin yang tersisa.' }, { status: 409 })
+          return NextResponse.json({ message: 'Tidak bisa mengubah role: ini satu-satunya akun ism_admin yang tersisa.' }, { status: 409 })
         }
       }
       await query('UPDATE admins SET role = $1 WHERE id = $2', [body.role, id])
@@ -96,7 +96,7 @@ export async function DELETE(request: NextRequest, { params }: { params: Promise
     if (target.role === 'ism_admin') {
       const countResult = await query<{ count: string }>("SELECT COUNT(*)::text AS count FROM admins WHERE role = 'ism_admin'")
       if (Number(countResult.rows[0].count) <= 1) {
-        return NextResponse.json({ message: 'Tidak bisa menghapus — ini satu-satunya akun ism_admin yang tersisa.' }, { status: 409 })
+        return NextResponse.json({ message: 'Tidak bisa menghapus: ini satu-satunya akun ism_admin yang tersisa.' }, { status: 409 })
       }
     }
 

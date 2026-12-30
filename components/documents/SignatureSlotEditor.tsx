@@ -696,7 +696,7 @@ export function SignatureSlotEditor({ documentId, token, onClose, onSaved, saveL
             <p className="flex items-center gap-1.5 font-mono-label text-[10px] text-muted-foreground">
               <Crosshair className="size-3.5" /> {approverMode ? 'Tempatkan tanda tangan QR Anda' : isReviewPart ? 'Atur posisi QR tanda tangan · Form Review' : 'Atur posisi QR tanda tangan'}
             </p>
-            <h2 className="mt-1 truncate text-lg font-semibold text-foreground">{doc ? `${doc.control_no} — ${doc.title}` : 'Memuat…'}</h2>
+            <h2 className="mt-1 truncate text-lg font-semibold text-foreground">{doc ? `${doc.control_no}: ${doc.title}` : 'Memuat…'}</h2>
           </div>
           <button type="button" onClick={onClose} aria-label="Tutup" className="grid size-9 flex-none place-items-center rounded-full text-muted-foreground hover:bg-secondary"><X className="size-5" /></button>
         </div>
@@ -895,8 +895,8 @@ export function SignatureSlotEditor({ documentId, token, onClose, onSaved, saveL
               </button>
             )}
             <p className="text-xs leading-5 text-muted-foreground">
-              Geser kotak <strong>QR</strong> ke kolom tanda tangan, tarik sudutnya untuk ukuran. Kotak <strong>TGL</strong> (putus-putus) tempat tanggal approve dicetak — geser ke mana saja, atau hapus dengan ikon <Trash2 className="inline size-3" /> bila tidak perlu.
-              {' '}Perlu tanda tangan di lebih dari satu tempat? Klik kotak, tekan <kbd className="rounded border border-border px-1 font-mono text-[10px]">Ctrl</kbd>+<kbd className="rounded border border-border px-1 font-mono text-[10px]">C</kbd>, gulir ke halaman tujuan, lalu <kbd className="rounded border border-border px-1 font-mono text-[10px]">Ctrl</kbd>+<kbd className="rounded border border-border px-1 font-mono text-[10px]">V</kbd> — atau pakai tombol salin.
+              Geser kotak <strong>QR</strong> ke kolom tanda tangan, tarik sudutnya untuk ukuran. Kotak <strong>TGL</strong> (putus-putus) tempat tanggal approve dicetak. Geser ke mana saja, atau hapus dengan ikon <Trash2 className="inline size-3" /> bila tidak perlu.
+              {' '}Perlu tanda tangan di lebih dari satu tempat? Klik kotak, tekan <kbd className="rounded border border-border px-1 font-mono text-[10px]">Ctrl</kbd>+<kbd className="rounded border border-border px-1 font-mono text-[10px]">C</kbd>, gulir ke halaman tujuan, lalu <kbd className="rounded border border-border px-1 font-mono text-[10px]">Ctrl</kbd>+<kbd className="rounded border border-border px-1 font-mono text-[10px]">V</kbd>, atau pakai tombol salin.
             </p>
 
             {message && <p className={`rounded-xl border px-3 py-2.5 text-xs leading-5 ${message.ok ? 'border-emerald-600/25 bg-emerald-600/10 text-emerald-800' : 'border-amber-500/40 bg-amber-50 text-amber-900'}`}>{message.text}</p>}

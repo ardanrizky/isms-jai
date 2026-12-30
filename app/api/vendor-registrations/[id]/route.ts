@@ -289,7 +289,7 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
           return NextResponse.json({ message: 'Pendaftaran ini ditutup lewat aksi pengembalian kartu langsung, bukan lewat Security.' }, { status: 409 })
         }
         if (!holdsSecurityCard(row)) {
-          return NextResponse.json({ message: 'Tamu ini masih memegang kartu Lobby — tukar kembali di Lobby dulu.' }, { status: 409 })
+          return NextResponse.json({ message: 'Tamu ini masih memegang kartu Lobby: tukar kembali di Lobby dulu.' }, { status: 409 })
         }
         if (row.security_card_barcode !== barcode) {
           return NextResponse.json({ message: `Barcode tidak cocok dengan kartu ${CARD_LABEL[row.security_card_type]} yang terdaftar.` }, { status: 400 })
@@ -340,7 +340,7 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
           [id, note]
         )
         if (!result.rows[0]) return NextResponse.json({ message: 'Pendaftaran ini sudah selesai.' }, { status: 409 })
-        await logActivity(session, 'update', 'vendor_registration', id, `Menutup manual pendaftaran "${row.full_name}" (${held}) — ${reason}`)
+        await logActivity(session, 'update', 'vendor_registration', id, `Menutup manual pendaftaran "${row.full_name}" (${held}): ${reason}`)
         return NextResponse.json({ registration: result.rows[0] })
       }
     }

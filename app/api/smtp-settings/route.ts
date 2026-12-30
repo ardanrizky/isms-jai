@@ -32,7 +32,7 @@ export async function PATCH(request: NextRequest) {
     const body = await request.json().catch(() => ({}))
     const appUrl = typeof body.appUrl === 'string' ? body.appUrl.trim() : ''
     if (!/^https?:\/\/[^\s/]+(\/[^\s]*)?$/i.test(appUrl) || appUrl.length > 200) return NextResponse.json({ message: 'App URL tidak valid.' }, { status: 400 })
-    if (!(await saveAppUrl(appUrl))) return NextResponse.json({ message: 'SMTP belum dikonfigurasi — isi dulu di SMTP Settings.' }, { status: 409 })
+    if (!(await saveAppUrl(appUrl))) return NextResponse.json({ message: 'SMTP belum dikonfigurasi: isi dulu di SMTP Settings.' }, { status: 409 })
     await logActivity(session, 'update', 'smtp_settings', '1', `Mengubah App URL menjadi ${appUrl}`)
     return NextResponse.json({ message: `App URL diubah ke ${appUrl}. Email berikutnya memakai alamat ini.` })
   } catch (error) {

@@ -67,7 +67,7 @@ export async function PUT(request: NextRequest) {
     await logActivity(session, 'update', 'special_area_approver', null, `Mengatur approver Izin Area Special: ${after.name ?? '-'} (${after.title ?? '-'})`)
     let message = 'Pengaturan approver disimpan.'
     if (resent.sent) message += ` ${resent.sent} pengajuan yang menunggu dikirim ulang ke ${after.name}.`
-    if (resent.failed) message += ` ${resent.failed} email gagal dikirim — periksa email approver & SMTP.`
+    if (resent.failed) message += ` ${resent.failed} email gagal dikirim: periksa email approver & SMTP.`
     return NextResponse.json({ ...(await payload()), message })
   } catch (error) {
     console.error('[special-area-requests/approver/PUT]', error)

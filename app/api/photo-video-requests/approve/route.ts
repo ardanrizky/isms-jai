@@ -87,7 +87,7 @@ export async function POST(request: NextRequest) {
     // error, and never flip it.
     if (row.status !== 'pending') {
       if (row.verification_code) return NextResponse.json({ id: row.id, code: row.verification_code, alreadyDecided: true })
-      return NextResponse.json({ message: 'Pengajuan ini sudah diputuskan sebelumnya — link ini tidak berlaku lagi.' }, { status: 409 })
+      return NextResponse.json({ message: 'Pengajuan ini sudah diputuskan sebelumnya: link ini tidak berlaku lagi.' }, { status: 409 })
     }
 
     const isVisitor = row.request_type === 'visitor'
@@ -125,7 +125,7 @@ export async function POST(request: NextRequest) {
       )
       const racedCode = raced.rows[0]?.verification_code
       if (racedCode) return NextResponse.json({ id: row.id, code: racedCode, alreadyDecided: true })
-      return NextResponse.json({ message: 'Pengajuan ini sudah diputuskan sebelumnya — link ini tidak berlaku lagi.' }, { status: 409 })
+      return NextResponse.json({ message: 'Pengajuan ini sudah diputuskan sebelumnya: link ini tidak berlaku lagi.' }, { status: 409 })
     }
 
     // The admin learns of the PIC's decision in the bell; the requester by e-mail.

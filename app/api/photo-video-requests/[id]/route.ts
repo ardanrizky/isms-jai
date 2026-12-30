@@ -182,7 +182,7 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
     // Shown live in the bell ("sudah diambil") until acknowledged — history only here.
     await recordNotification({
       kind: 'photo_taken', category: 'photo', historyOnly: true,
-      title: `Foto/video sudah diambil — ${result.rows[0]?.requester_name ?? ''}`,
+      title: `Foto/video sudah diambil: ${result.rows[0]?.requester_name ?? ''}`,
       body: `${result.rows[0]?.location ?? ''} · ditandai oleh ${session.username}`, href: '/kelola-permintaan-foto-video',
     })
     return NextResponse.json({ request: result.rows[0] })
