@@ -210,7 +210,7 @@ export async function POST(request: NextRequest) {
       const directVisitDate = parseVisitDate(body.visitDate)
       if (directVisitDate === undefined) return NextResponse.json({ message: 'Tanggal kunjungan tidak valid.' }, { status: 400 })
       const directCompanions = parseCompanions(body.companions, { allowOmitId: isAffiliate })
-      if (directCompanions === undefined) return NextResponse.json({ message: 'Data orang tambahan tidak valid (maks. 20 orang).' }, { status: 400 })
+      if (directCompanions === undefined) return NextResponse.json({ message: 'Data orang tambahan tidak valid.' }, { status: 400 })
 
       // Check companion barcodes for direct issue (1 orang 1 kartu)
       const allBarcodes = [barcode]
@@ -263,7 +263,7 @@ export async function POST(request: NextRequest) {
     const visitDate = parseVisitDate(body.visitDate)
     if (visitDate === undefined) return NextResponse.json({ message: 'Tanggal kunjungan tidak valid.' }, { status: 400 })
     const companions = parseCompanions(body.companions)
-    if (companions === undefined) return NextResponse.json({ message: 'Data orang tambahan tidak valid: nama dan nomor KTP wajib diisi keduanya (maks. 20 orang).' }, { status: 400 })
+    if (companions === undefined) return NextResponse.json({ message: 'Data orang tambahan tidak valid: nama dan nomor KTP wajib diisi keduanya.' }, { status: 400 })
 
     const securityCardBarcode = typeof body.securityCardBarcode === 'string' && body.securityCardBarcode.trim()
       ? body.securityCardBarcode.trim()

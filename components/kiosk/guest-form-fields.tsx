@@ -53,8 +53,6 @@ export function validateGuestId(idType: IdType, idNumber: string, label = 'Nomor
 
 export type CompanionInput = { name: string; idNo: string; idType?: IdType }
 
-export const MAX_COMPANIONS = 20
-
 export const toCompanionInputs = (r?: Registration | null): CompanionInput[] =>
   (r?.companions ?? []).map((c) => ({
     name: c.name,
@@ -66,21 +64,32 @@ export function CompanionsField({ value, onChange }: { value: CompanionInput[]; 
   const patch = (index: number, change: Partial<CompanionInput>) => onChange(value.map((c, i) => (i === index ? { ...c, ...change } : c)))
   return (
     <div>
-      <div className="flex items-center justify-between">
-        <span className={labelClass}>Orang Tambahan (rombongan, KTP masing-masing)</span>
-        <button type="button" onClick={() => onChange([...value, { name: '', idNo: '' }])} disabled={value.length >= MAX_COMPANIONS} className="inline-flex items-center gap-1 rounded-md border border-border px-2 py-1 text-[11px] font-semibold text-foreground transition hover:bg-secondary disabled:opacity-50">
+      <div className="flex items-center justify-between gap-2">
+        <span className={labelClass}>
+          Orang Tambahan ({value.length} orang · rombongan, KTP masing-masing)
+        </span>
+        <button type="button" onClick={() => onChange([...value, { name: '', idNo: '' }])} className="inline-flex items-center gap-1 rounded-md border border-border px-2 py-1 text-[11px] font-semibold text-foreground transition hover:bg-secondary">
           <UserPlus className="size-3" />Tambah Orang
         </button>
       </div>
-      {value.map((c, i) => (
-        <div key={i} className="mt-2 flex gap-2">
-          <input value={c.name} onChange={(e) => patch(i, { name: e.target.value })} placeholder="Nama" aria-label={`Nama orang tambahan ${i + 1}`} className={inputClass} />
-          <input value={c.idNo} onChange={(e) => patch(i, { idNo: e.target.value })} placeholder="Nomor KTP" aria-label={`Nomor KTP orang tambahan ${i + 1}`} className={inputClass} />
-          <button type="button" onClick={() => onChange(value.filter((_, j) => j !== i))} aria-label={`Hapus orang tambahan ${i + 1}`} className="grid size-10 flex-shrink-0 place-items-center rounded-md text-muted-foreground transition hover:bg-destructive/10 hover:text-destructive">
-            <X className="size-4" />
-          </button>
+      {value.length > 0 && (
+        <div className="mt-2 max-h-72 space-y-2 overflow-y-auto pr-1">
+          {value.map((c, i) => (
+            <div key={i} className="flex gap-2">
+              <input value={c.name} onChange={(e) => patch(i, { name: e.target.value })} placeholder={`Nama #${i + 1}`} aria-label={`Nama orang tambahan ${i + 1}`} className={inputClass} />
+              <input value={c.idNo} onChange={(e) => patch(i, { idNo: e.target.value })} placeholder="Nomor KTP" aria-label={`Nomor KTP orang tambahan ${i + 1}`} className={inputClass} />
+              <button type="button" onClick={() => onChange(value.filter((_, j) => j !== i))} aria-label={`Hapus orang tambahan ${i + 1}`} className="grid size-10 flex-shrink-0 place-items-center rounded-md text-muted-foreground transition hover:bg-destructive/10 hover:text-destructive">
+                <X className="size-4" />
+              </button>
+            </div>
+          ))}
         </div>
-      ))}
+      )}
+      {value.length > 3 && (
+        <button type="button" onClick={() => onChange([...value, { name: '', idNo: '' }])} className="mt-2 inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-dashed border-border py-1.5 text-xs font-semibold text-foreground transition hover:bg-secondary">
+          <UserPlus className="size-3.5" />Tambah Orang Lagi
+        </button>
+      )}
     </div>
   )
 }
