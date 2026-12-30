@@ -7,7 +7,7 @@
 
 import { useMemo } from 'react'
 import { UserPlus, X } from 'lucide-react'
-import { inputClass, labelClass, type Registration } from '@/components/kiosk/kiosk-shared'
+import { inputClass, labelClass, type CompanyHistory, type Registration } from '@/components/kiosk/kiosk-shared'
 
 export type IdType = 'ktp' | 'sim' | 'paspor'
 
@@ -59,6 +59,77 @@ export const toCompanionInputs = (r?: Registration | null): CompanionInput[] =>
     idNo: extractIdNumber(c.id_no),
     idType: detectIdType(c.id_no),
   }))
+
+export function historyToCompanionInputs(
+  list: Array<{ name: string; id_no: string }>
+): Array<{ name: string; idNo: string; idType: IdType; barcode: string }> {
+  return list.map((c) => {
+    const raw = (c.id_no ?? '').trim()
+    const missing = raw === '' || raw === '-'
+    return {
+      name: c.name,
+      idNo: missing ? '' : extractIdNumber(raw),
+      idType: detectIdType(missing ? '' : raw),
+      barcode: '',
+    }
+  })
+}
+
+export function CompanyHistoryAlert({
+  company,
+  onUseOld,
+  onDismiss,
+}: {
+  company: CompanyHistory
+  onUseOld: () => void
+  onDismiss: () => void
+}) {
+  const names = company.companions.map((c) => c.name).join(', ')
+  const lastGuest = company.lastGuest?.full_name ?? company.mainGuest?.full_name
+  return (
+    <div role="alert" className="space-y-2 rounded-xl border border-primary/30 bg-primary/5 p-3">
+      <p className="text-xs font-semibold text-foreground">
+        {company.hasCompanions ? `Histori rombongan ${company.name}` : `Histori kunjungan ${company.name}`}
+      </p>
+      <p className="text-[11px] text-muted-foreground">
+        Pernah datang {company.visits}x.
+        {company.hasCompanions
+          ? ` Rombongan terakhir: ${names}.`
+          : lastGuest
+            ? ` Tamu terakhir: ${lastGuest}.`
+            : ''}
+      </p>
+      <div className="flex gap-2">
+        {company.hasCompanions ? (
+          <>
+            <button
+              type="button"
+              onClick={onUseOld}
+              className="flex-1 rounded-lg bg-primary px-2.5 py-1.5 text-[11px] font-semibold text-primary-foreground transition hover:bg-primary/90"
+            >
+              Pakai Rombongan Lama
+            </button>
+            <button
+              type="button"
+              onClick={onDismiss}
+              className="flex-1 rounded-lg border border-border bg-card px-2.5 py-1.5 text-[11px] font-semibold text-foreground transition hover:bg-secondary"
+            >
+              Input Baru
+            </button>
+          </>
+        ) : (
+          <button
+            type="button"
+            onClick={onDismiss}
+            className="flex-1 rounded-lg border border-border bg-card px-2.5 py-1.5 text-[11px] font-semibold text-foreground transition hover:bg-secondary"
+          >
+            Oke
+          </button>
+        )}
+      </div>
+    </div>
+  )
+}
 
 export function CompanionsField({ value, onChange }: { value: CompanionInput[]; onChange: (next: CompanionInput[]) => void }) {
   const patch = (index: number, change: Partial<CompanionInput>) => onChange(value.map((c, i) => (i === index ? { ...c, ...change } : c)))

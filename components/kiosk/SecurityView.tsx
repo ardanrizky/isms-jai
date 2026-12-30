@@ -16,11 +16,12 @@ import { ArrowDownUp, Ban, Briefcase, Camera, Check, Download, KeyRound, LogOut,
 import { useAuth } from '@/context/AuthContext'
 import { API_BASE_PATH } from '@/lib/config'
 import { useEscapeClose } from '@/hooks/useEscapeClose'
+import { useGuestHistory } from '@/components/kiosk/use-guest-history'
 import { ActiveCardsWidget } from '@/components/kiosk/ActiveCardsWidget'
 import { ScanCardBox } from '@/components/kiosk/ScanCardBox'
 import { KioskThemePicker } from '@/components/kiosk/KioskThemePicker'
 import { ReturnCardDialog } from '@/components/kiosk/ReturnCardDialog'
-import { CompanionsField, IdStatusBadge, ScheduledGuestsBanner, detectIdType, extractIdNumber, formatIdCardValue, formatVisitDate, idStatusText, toCompanionInputs, validateGuestId, type CompanionInput, type IdType } from '@/components/kiosk/guest-form-fields'
+import { CompanionsField, CompanyHistoryAlert, IdStatusBadge, ScheduledGuestsBanner, detectIdType, extractIdNumber, formatIdCardValue, formatVisitDate, historyToCompanionInputs, idStatusText, toCompanionInputs, validateGuestId, type CompanionInput, type IdType } from '@/components/kiosk/guest-form-fields'
 import { ManualCloseDialog } from '@/components/kiosk/ManualCloseDialog'
 import { ChangePasswordModal } from '@/components/change-password-modal'
 import { ConfirmDialog } from '@/components/confirm-dialog'
@@ -36,8 +37,6 @@ const SECURITY_CARD_BADGE: Record<SecurityCardType, string> = {
   vendor: 'bg-[#edf6ff] text-[#1a5fa0]',
   supplier: 'bg-[#e0f5f3] text-[#0f6b63]',
 }
-
-type GuestHistory = { full_name: string; id_card: string; company_remark: string; pic_jai: string; visits: number }
 
 // Handles both "Daftarkan …" (new) and "Edit Data" (existing) — same fields
 // either way, just POST vs. PUT action=editDetails underneath. cardType: the
@@ -65,40 +64,64 @@ function RegisterModal({ cardType: initialCardType = 'visitor', editing, onClose
   const [error, setError] = useState<string | null>(null)
   const [submitting, setSubmitting] = useState(false)
   const [lookup, setLookup] = useState('')
-  const [history, setHistory] = useState<GuestHistory[]>([])
-  const [savedCompanies, setSavedCompanies] = useState<string[]>([])
+  const [companionQuery, setCompanionQuery] = useState<string | null>(null)
+  const { history, companions: companionSuggestions, companies: savedCompanies, companyInfo, setCompanyInfo, search, searchCompanies, searchCompanions, lookupCompany } = useGuestHistory()
+  const dismissedCompanyRef = useRef<string | null>(null)
 
   useEffect(() => {
-    fetch(`${API_BASE_PATH}/api/vendor-registrations/history?q=`, { credentials: 'include' })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (data?.companies && Array.isArray(data.companies)) {
-          setSavedCompanies(data.companies)
-        }
-      })
-      .catch(() => {})
-  }, [])
-
-  useEffect(() => {
-    if (editing || lookup.trim().length < 2) return
+    if (editing) return
+    if (lookup.trim().length < 1) {
+      void search('')
+      return
+    }
     const ctrl = new AbortController()
-    const timer = setTimeout(() => {
-      fetch(`${API_BASE_PATH}/api/vendor-registrations/history?q=${encodeURIComponent(lookup.trim())}`, { credentials: 'include', signal: ctrl.signal })
-        .then((res) => (res.ok ? res.json() : { history: [] }))
-        .then((data) => {
-          setHistory(data.history ?? [])
-          if (data?.companies && Array.isArray(data.companies)) {
-            setSavedCompanies((prev) => Array.from(new Set([...prev, ...data.companies])))
-          }
-        })
-        .catch(() => {})
-    }, 250)
+    const timer = setTimeout(() => { void search(lookup, ctrl.signal) }, 250)
     return () => { clearTimeout(timer); ctrl.abort() }
-  }, [lookup, editing])
+  }, [lookup, editing, search])
+
+  useEffect(() => {
+    if (editing) return
+    if (!companionQuery || companionQuery.trim().length < 1) {
+      void searchCompanions('')
+      return
+    }
+    const ctrl = new AbortController()
+    const timer = setTimeout(() => { void searchCompanions(companionQuery, ctrl.signal) }, 250)
+    return () => { clearTimeout(timer); ctrl.abort() }
+  }, [companionQuery, editing, searchCompanions])
+
+  useEffect(() => {
+    if (editing) {
+      setCompanyInfo(null)
+      return
+    }
+    const term = companyRemark.trim()
+    if (term.length < 2 || dismissedCompanyRef.current === term.toLowerCase()) {
+      setCompanyInfo(null)
+      return
+    }
+    const ctrl = new AbortController()
+    setCompanyInfo(null)
+    const timer = setTimeout(() => {
+      void lookupCompany(term, ctrl.signal)
+      void searchCompanies(term, ctrl.signal)
+    }, 300)
+    return () => { clearTimeout(timer); ctrl.abort() }
+  }, [companyRemark, editing, lookupCompany, searchCompanies, setCompanyInfo])
+
+  useEffect(() => {
+    if (editing || !companyInfo?.picJai || companyInfo.picJai === '-') return
+    setPicJai((v) => v || companyInfo.picJai)
+  }, [companyInfo, editing])
 
   const allCompanies = useMemo(() => {
     return Array.from(new Set([...savedCompanies, ...history.map((h) => h.company_remark)])).filter(Boolean)
   }, [savedCompanies, history])
+
+  const companionDatalist = companionQuery
+    ? companionSuggestions
+    : (companyInfo?.companions ?? []).map((c) => ({ name: c.name, id_no: c.id_no, company_remark: companyInfo?.name ?? '', visits: companyInfo?.visits ?? 0 }))
+  const showCompanyAlert = !editing && Boolean(companyInfo) && dismissedCompanyRef.current !== companyInfo?.name.toLowerCase()
 
   function onNameChange(value: string) {
     setFullName(value)
@@ -160,13 +183,47 @@ function RegisterModal({ cardType: initialCardType = 'visitor', editing, onClose
     )
   }
 
+  function handleCompanionNameChange(index: number, value: string) {
+    setCompanionQuery(value)
+    const match = companionDatalist.find((c) => c.name.toLowerCase() === value.toLowerCase())
+    setCompanions((prev) =>
+      prev.map((c, i) => {
+        if (i !== index) return c
+        if (match && !c.idNo.trim()) {
+          return {
+            ...c,
+            name: value,
+            idNo: extractIdNumber(match.id_no),
+            idType: detectIdType(match.id_no),
+          }
+        }
+        return { ...c, name: value }
+      })
+    )
+  }
+
+  function applyCompanyCompanions() {
+    if (!companyInfo?.hasCompanions || editing) return
+    const hasExisting = companions.some((c) => c.name.trim() || c.idNo.trim())
+    if (hasExisting && !window.confirm('Ganti isi rombongan saat ini dengan rombongan dari histori?')) return
+    if (!fullName.trim() && companyInfo.mainGuest) setFullName(companyInfo.mainGuest.full_name)
+    if (!mainIdNo.trim() && companyInfo.mainGuest?.id_card && companyInfo.mainGuest.id_card !== '-') {
+      setMainIdType(detectIdType(companyInfo.mainGuest.id_card))
+      setMainIdNo(extractIdNumber(companyInfo.mainGuest.id_card))
+    }
+    setCompanions(historyToCompanionInputs(companyInfo.companions))
+    dismissedCompanyRef.current = companyInfo.name.toLowerCase()
+    setCompanyInfo(null)
+  }
+
+  function dismissCompanyHistory() {
+    if (!companyInfo) return
+    dismissedCompanyRef.current = companyInfo.name.toLowerCase()
+    setCompanyInfo(null)
+  }
+
   function onCompanyChange(value: string) {
     setCompanyRemark(value)
-    setLookup(value)
-    const match = history.find((h) => h.company_remark.toLowerCase() === value.toLowerCase())
-    if (match && !editing) {
-      setPicJai((v) => v || match.pic_jai)
-    }
   }
 
   useEscapeClose(true, onClose)
@@ -474,17 +531,19 @@ function RegisterModal({ cardType: initialCardType = 'visitor', editing, onClose
                           <span className="text-[11px] font-semibold text-muted-foreground block mb-1">Nama Lengkap</span>
                           <input
                             value={c.name}
-                            onChange={(e) =>
-                              setCompanions(
-                                companions.map((comp, idx) =>
-                                  idx === i ? { ...comp, name: e.target.value } : comp
-                                )
-                              )
-                            }
+                            list={`guest-history-companions-${i}`}
+                            onChange={(e) => handleCompanionNameChange(i, e.target.value)}
                             placeholder={`Nama anggota #${i + 2}...`}
                             required
                             className={inputClass}
                           />
+                          <datalist id={`guest-history-companions-${i}`}>
+                            {companionDatalist.map((s) => (
+                              <option key={`${s.name}|${s.id_no}`} value={s.name}>
+                                {s.company_remark} - {s.visits}x kunjungan
+                              </option>
+                            ))}
+                          </datalist>
                         </label>
 
                         <label className="block">
@@ -604,6 +663,14 @@ function RegisterModal({ cardType: initialCardType = 'visitor', editing, onClose
                   </datalist>
                   <p className="mt-1 text-[11px] text-muted-foreground">Perusahaan otomatis tersimpan dan disarankan untuk kunjungan berikutnya.</p>
                 </label>
+
+                {showCompanyAlert && companyInfo && (
+                  <CompanyHistoryAlert
+                    company={companyInfo}
+                    onUseOld={applyCompanyCompanions}
+                    onDismiss={dismissCompanyHistory}
+                  />
+                )}
 
                 {/* PIC JAI yang Ditemui */}
                 <label className="block">
