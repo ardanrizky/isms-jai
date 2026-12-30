@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { parseLoginScope, scopeMatches } from './login-scope'
+import { accountTypeMatches, parseLoginAccountType, parseLoginScope, scopeMatches } from './login-scope'
 
 describe('login scope', () => {
   it('parses Pusat (null/null) and department + section', () => {
@@ -24,5 +24,23 @@ describe('login scope', () => {
     expect(scopeMatches(pgaIr, { departmentId: 2, sectionId: 6 })).toBe(false)
     expect(scopeMatches(pgaIr, { departmentId: 3, sectionId: 5 })).toBe(false)
     expect(scopeMatches(pgaIr, { departmentId: null, sectionId: null })).toBe(false)
+  })
+
+  it('parses and matches the selected account type', () => {
+    expect(parseLoginAccountType('admin_isms')).toBe('admin_isms')
+    expect(parseLoginAccountType('admin_security')).toBe('admin_security')
+    expect(parseLoginAccountType('admin_it')).toBe('admin_it')
+    expect(parseLoginAccountType('approver')).toBe('approver')
+    expect(parseLoginAccountType('')).toBeNull()
+    expect(parseLoginAccountType('unknown')).toBeNull()
+    expect(accountTypeMatches('ism_admin', 'admin_isms')).toBe(true)
+    expect(accountTypeMatches('lobby', 'admin_security')).toBe(true)
+    expect(accountTypeMatches('security', 'admin_security')).toBe(true)
+    expect(accountTypeMatches('it', 'admin_it')).toBe(true)
+    expect(accountTypeMatches('approver', 'approver')).toBe(true)
+    expect(accountTypeMatches('approver', 'admin_it')).toBe(false)
+    expect(accountTypeMatches('it', 'approver')).toBe(false)
+    expect(accountTypeMatches('ism_admin', 'admin_security')).toBe(false)
+    expect(accountTypeMatches('lobby', 'admin_isms')).toBe(false)
   })
 })
