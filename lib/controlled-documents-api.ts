@@ -13,7 +13,7 @@ import { getAdminFromRequest, getIsmsAdminFromRequest } from '@/lib/auth'
 import { query } from '@/lib/db'
 import { deleteDocumentFile, saveDocumentFile } from '@/lib/storage'
 import { logActivity } from '@/lib/activity-log'
-import { adoptOverridesAsDefaults, currentStepsFor, defaultReviewRoles, ensureApprovalSchema, historyCounts, missingEmailMessage, overridesKey, parseApproverOverrides, type ApproverOverrides, normalizeRoleCodes, rolesWithoutEmail, slotCounts, startApprovalCycle, verifyBaseUrl } from '@/lib/procedure-approval'
+import { adoptOverridesAsDefaults, currentStepsFor, defaultReviewRoles, ensureApprovalSchema, historyCounts, missingEmailMessage, overridesKey, parseApproverOverrides, type ApproverOverrides, normalizeRoleCodes, reviewSlotCounts, rolesWithoutEmail, slotCounts, startApprovalCycle, verifyBaseUrl } from '@/lib/procedure-approval'
 import { DOC_KIND_INFO, type DocKind } from '@/lib/document-kinds'
 import { parseOrderedIds } from '@/lib/ordered-ids'
 import { APP_TIME_ZONE } from '@/lib/config'
@@ -34,6 +34,7 @@ type DocumentRow = {
   review_form_path: string | null
   approver_overrides: Record<string, { name: string; email: string; salutation?: string | null }>
   review_roles: string[]
+  slot_meta?: { document?: { confidence?: 'high' | 'low'; reason?: string }; review?: { confidence?: 'high' | 'low'; reason?: string } }
 }
 
 // Prosedur ISMS and Standard Requirement TMMIN carry their Form Review &
@@ -42,7 +43,7 @@ const takesReviewForm = (kind: DocKind) => kind === 'procedure' || kind === 'tmm
 const pdfOrNull = (value: FormDataEntryValue | null) => (value instanceof File && value.size > 0 ? value : null)
 
 // elf_date as plain YYYY-MM-DD text: a DATE sent as a JS Date shifts a day back in UTC.
-const COLUMNS = "id, kind, control_no, title, revision, to_char(elf_date, 'YYYY-MM-DD') AS elf_date, uploaded_at, file_path, approval_roles, note, approval_status, public_visible, review_form_path, approver_overrides, review_roles"
+const COLUMNS = "id, kind, control_no, title, revision, to_char(elf_date, 'YYYY-MM-DD') AS elf_date, uploaded_at, file_path, approval_roles, note, approval_status, public_visible, review_form_path, approver_overrides, review_roles, slot_meta"
 
 function isValidDate(value: unknown): value is string {
   return typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)
@@ -73,9 +74,11 @@ function toIsoDateStr(val: unknown): string | null {
 }
 
 async function withApprovals(rows: DocumentRow[]) {
-  const steps = await currentStepsFor(rows.map((row) => row.id))
-  const counts = await slotCounts(rows.map((row) => row.id))
-  const history = await historyCounts(rows.map((row) => row.id))
+  const ids = rows.map((row) => row.id)
+  const steps = await currentStepsFor(ids)
+  const counts = await slotCounts(ids)
+  const reviewCounts = await reviewSlotCounts(ids)
+  const history = await historyCounts(ids)
   return rows.map((row) => {
     const docSteps = steps.get(row.id) ?? []
     let balancedElfDate = row.elf_date
@@ -95,6 +98,11 @@ async function withApprovals(rows: DocumentRow[]) {
       elf_date: balancedElfDate,
       approvals: docSteps,
       slots_count: counts.get(row.id) ?? 0,
+      review_slots_count: reviewCounts.get(row.id) ?? 0,
+      slot_confidence: row.slot_meta?.document?.confidence ?? null,
+      slot_reason: row.slot_meta?.document?.reason ?? null,
+      review_slot_confidence: row.slot_meta?.review?.confidence ?? null,
+      review_slot_reason: row.slot_meta?.review?.reason ?? null,
       history_count: history.get(row.id) ?? 0,
     }
   })

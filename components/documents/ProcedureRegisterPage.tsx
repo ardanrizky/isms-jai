@@ -39,6 +39,11 @@ type ProcedureDocument = {
   public_visible: boolean
   approvals: ApprovalStep[]
   slots_count: number
+  review_slots_count?: number
+  slot_confidence?: 'high' | 'low' | null
+  slot_reason?: string | null
+  review_slot_confidence?: 'high' | 'low' | null
+  review_slot_reason?: string | null
   // Earlier files kept + revision requests ("Riwayat revisi").
   history_count?: number
   /** Prosedur ISMS / TMMIN: its Form Review, signed by the same approval. */
@@ -559,6 +564,11 @@ export function ProcedureRegisterPage({ kind = 'procedure' }: { kind?: DocKind }
                     onResend={() => approvalAction(document, 'resend')}
                     onRestart={() => openResubmit(document)}
                     slotsCount={document.slots_count}
+                    reviewSlotsCount={document.review_slots_count ?? 0}
+                    slotConfidence={document.slot_confidence ?? null}
+                    slotReason={document.slot_reason ?? null}
+                    reviewSlotConfidence={document.review_slot_confidence ?? null}
+                    reviewSlotReason={document.review_slot_reason ?? null}
                     historyCount={document.history_count ?? 0}
                     onSlotsChanged={() => loadDocuments()}
                     placeBeforeSending={placeBeforeSending}

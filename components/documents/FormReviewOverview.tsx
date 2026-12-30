@@ -9,7 +9,7 @@
 
 import { useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
-import { ArrowUpRight, ClipboardCheck, Download, Eye, Loader2, Search, Upload, UserCheck, X } from 'lucide-react'
+import { ArrowUpRight, ClipboardCheck, Crosshair, Download, Eye, Loader2, Search, Upload, UserCheck, X } from 'lucide-react'
 
 // The row actions: small buttons of one size, so every row lines up.
 const ACTION = 'inline-flex h-8 items-center gap-1.5 rounded-lg border border-border bg-card px-2.5 text-xs font-semibold text-foreground transition hover:border-primary/40 hover:bg-primary/5 hover:text-primary'
@@ -20,9 +20,11 @@ import { API_BASE_PATH } from '@/lib/config'
 import { DOC_KIND_INFO } from '@/lib/document-kinds'
 import { downloadExcel } from '@/lib/excel-export'
 import { useEscapeClose } from '@/hooks/useEscapeClose'
+import { SignatureSlotEditor } from '@/components/documents/SignatureSlotEditor'
+import { formatSlotConfidenceReason } from '@/lib/qr-slot-geometry'
 
 type Step = { role_code: string; role_title: string; status: string; approver_name: string | null; decided_at: string | null }
-type Doc = { id: number; control_no: string; title: string; revision: number; elf_date: string; note: string | null; approval_roles: string[]; approver_overrides?: Record<string, Person>; review_roles?: string[]; approval_status: 'none' | 'pending' | 'approved' | 'rejected'; review_form_path?: string | null; approvals: Step[] }
+type Doc = { id: number; control_no: string; title: string; revision: number; elf_date: string; note: string | null; approval_roles: string[]; approver_overrides?: Record<string, Person>; review_roles?: string[]; approval_status: 'none' | 'pending' | 'approved' | 'rejected'; review_form_path?: string | null; review_slot_confidence?: 'high' | 'low' | null; review_slot_reason?: string | null; approvals: Step[] }
 type Role = { code: string; title: string; person_name: string | null; email: string | null; is_default?: boolean }
 type Person = { name: string; email: string; salutation?: string | null }
 const EMAIL = /^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i
@@ -305,10 +307,11 @@ export function FormReviewOverview({ open, onClose, startWith = null, onChanged 
   const [query, setQuery] = useState('')
   // the upload / approver panel: which document it starts on ('' = to be chosen)
   const [editing, setEditing] = useState<{ key: string; focus: 'file' | 'approvers' } | null>(null)
+  const [slotDocId, setSlotDocId] = useState<number | null>(null)
   const [reload, setReload] = useState(0)
   // Opened for one document: its panel first; Batal then shows the whole list.
   useEffect(() => { if (open) setEditing(startWith ? { key: startWith, focus: 'file' } : null) }, [open, startWith])
-  useEscapeClose(open && !editing, onClose)
+  useEscapeClose(open && !editing && slotDocId === null, onClose)
 
   useEffect(() => {
     if (!open) return
@@ -358,9 +361,14 @@ export function FormReviewOverview({ open, onClose, startWith = null, onChanged 
     return (
       <div className={`flex items-center gap-1.5 whitespace-nowrap ${wide ? 'justify-end' : 'flex-wrap'}`}>
         {r.review_form_path ? (
-          <a href={`${API_BASE_PATH}/api/prosedur-isms/${r.id}/pdf?part=review`} target="_blank" rel="noopener noreferrer" title="Lihat Form Review bertanda tangan (tab baru)" aria-label={`Lihat Form Review ${r.control_no}`} className={ACTION}>
-            <Eye className="size-3.5" /> Lihat
-          </a>
+          <>
+            <a href={`${API_BASE_PATH}/api/prosedur-isms/${r.id}/pdf?part=review`} target="_blank" rel="noopener noreferrer" title="Lihat Form Review bertanda tangan (tab baru)" aria-label={`Lihat Form Review ${r.control_no}`} className={ACTION}>
+              <Eye className="size-3.5" /> Lihat
+            </a>
+            <button type="button" onClick={() => setSlotDocId(r.id)} title="Atur ulang posisi QR pada Form Review ini" className={ACTION}>
+              <Crosshair className="size-3.5" /> Atur Ulang Posisi QR
+            </button>
+          </>
         ) : wide ? <span className={`${ACTION} invisible`} aria-hidden="true"><Eye className="size-3.5" /> Lihat</span> : null}
         <button type="button" onClick={() => setEditing({ key: keyOf(r), focus: 'file' })} title={r.review_form_path ? 'Ganti file Form Review' : 'Unggah Form Review untuk dokumen ini'} className={r.review_form_path ? ACTION : ACTION_PRIMARY}>
           <Upload className="size-3.5" /> {r.review_form_path ? 'Ganti' : 'Unggah'}
@@ -450,7 +458,16 @@ export function FormReviewOverview({ open, onClose, startWith = null, onChanged 
                             <td className="px-3 py-3 align-top text-xs text-muted-foreground">{info.short}</td>
                             <td className="px-3 py-3 align-top">
                               {r.review_form_path
-                                ? <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-2 py-0.5 text-[11px] font-semibold text-primary"><ClipboardCheck className="size-3" /> Ada</span>
+                                ? (
+                                  <div className="flex flex-col items-start gap-1">
+                                    <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-2 py-0.5 text-[11px] font-semibold text-primary"><ClipboardCheck className="size-3" /> Ada</span>
+                                    {r.review_slot_confidence === 'low' && (
+                                      <p title={`Deteksi otomatis perlu verifikasi (${formatSlotConfidenceReason(r.review_slot_reason)}) — gunakan Atur Ulang Posisi QR jika kurang pas`} className="max-w-[220px] whitespace-normal break-words rounded-lg bg-amber-100 px-2 py-1 text-[11px] font-medium leading-snug text-amber-800">
+                                        Perlu cek posisi QR ({formatSlotConfidenceReason(r.review_slot_reason)})
+                                      </p>
+                                    )}
+                                  </div>
+                                )
                                 : <span className="rounded-full bg-secondary px-2 py-0.5 text-[11px] font-semibold text-muted-foreground">Belum ada</span>}
                             </td>
                             <td className="px-3 py-3 align-top">
@@ -482,6 +499,11 @@ export function FormReviewOverview({ open, onClose, startWith = null, onChanged 
                             {r.review_form_path
                               ? <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-2 py-0.5 text-[11px] font-semibold text-primary"><ClipboardCheck className="size-3" /> Form Review ada</span>
                               : <span className="rounded-full bg-secondary px-2 py-0.5 text-[11px] font-semibold text-muted-foreground">Form Review belum ada</span>}
+                            {r.review_form_path && r.review_slot_confidence === 'low' && (
+                              <span className="whitespace-normal break-words rounded-lg bg-amber-100 px-2 py-0.5 text-[10.5px] font-semibold text-amber-800">
+                                Perlu cek posisi QR ({formatSlotConfidenceReason(r.review_slot_reason)})
+                              </span>
+                            )}
                             <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${st.tone}`}>{st.label}</span>
                           </div>
                           {st.detail && <p className="text-[11px] text-muted-foreground">{st.detail}</p>}
@@ -493,6 +515,14 @@ export function FormReviewOverview({ open, onClose, startWith = null, onChanged 
                   </>
                 )}
         </div>
+        )}
+        {slotDocId !== null && (
+          <SignatureSlotEditor
+            documentId={slotDocId}
+            part="review"
+            onClose={() => setSlotDocId(null)}
+            onSaved={() => { setReload((n) => n + 1); onChanged?.() }}
+          />
         )}
       </div>
     </div>

@@ -23,9 +23,9 @@ async function isPublishedFile(relativePath: string, approvalToken: string) {
   try {
     const result = await query<{ published: boolean }>(
       `SELECT EXISTS (
-         SELECT 1 FROM procedure_documents WHERE file_path = $1 AND approval_status IN ('approved', 'none') AND public_visible
+         SELECT 1 FROM procedure_documents WHERE (file_path = $1 OR review_form_path = $1) AND approval_status IN ('approved', 'none') AND public_visible
          UNION ALL SELECT 1 FROM procedure_documents d JOIN procedure_approvals a ON a.document_id = d.id
-           WHERE d.file_path = $1 AND $2 <> '' AND a.token = $2 AND a.status <> 'cancelled'
+           WHERE (d.file_path = $1 OR d.review_form_path = $1) AND $2 <> '' AND a.token = $2 AND a.status <> 'cancelled'
          UNION ALL SELECT 1 FROM procedure_document_versions v JOIN procedure_approvals a ON a.document_id = v.document_id
            WHERE v.file_path = $1 AND $2 <> '' AND a.token = $2 AND a.status <> 'cancelled'
          UNION ALL SELECT 1 FROM documents WHERE file_path = $1

@@ -13,6 +13,7 @@ import { SignatureSlotEditor } from '@/components/documents/SignatureSlotEditor'
 import { RevisionCompareDialog, RevisionHistoryList, openForRequest, type HistoryRequest, type RevisionHistoryData } from '@/components/documents/RevisionHistory'
 import { useEscapeClose } from '@/hooks/useEscapeClose'
 import { RowActionsMenu } from '@/components/documents/RowActionsMenu'
+import { formatSlotConfidenceReason } from '@/lib/qr-slot-geometry'
 
 export type ApprovalStep = {
   id: number
@@ -79,6 +80,11 @@ export function ProcedureApprovalCell({
   onResend,
   onRestart,
   slotsCount = 0,
+  reviewSlotsCount = 0,
+  slotConfidence = null,
+  slotReason = null,
+  reviewSlotConfidence = null,
+  reviewSlotReason = null,
   historyCount = 0,
   placeBeforeSending = false,
   hasReviewForm = false,
@@ -95,6 +101,11 @@ export function ProcedureApprovalCell({
   onResend: () => void
   onRestart: () => void
   slotsCount?: number
+  reviewSlotsCount?: number
+  slotConfidence?: 'high' | 'low' | null
+  slotReason?: string | null
+  reviewSlotConfidence?: 'high' | 'low' | null
+  reviewSlotReason?: string | null
   /** Earlier files + revision requests of this document. */
   historyCount?: number
   /** Working Standard: every QR is placed automatically; the admin may move them any time. */
@@ -104,6 +115,7 @@ export function ProcedureApprovalCell({
   onSlotsChanged?: () => void
 }) {
   const [placing, setPlacing] = useState(false)
+  const [placingReview, setPlacingReview] = useState(false)
   // Not e-mailed to anyone yet (only requests from when they waited for their QR boxes).
   const held = status === 'pending' && steps.length > 0 && steps.every((step) => step.status === 'waiting')
   // the document's own approvers (a Form Review's approvers sign the form, not the document)
@@ -208,6 +220,16 @@ export function ProcedureApprovalCell({
 
       {held && <p className="text-[11px] font-medium text-amber-700">Email pengesahan belum dikirim ke approver.</p>}
       {isAdmin && !placeBeforeSending && approvedCount > 0 && slotsCount < roles.length && <p className="text-[11px] font-medium text-amber-700">Sudah ada yang menyetujui — atur posisi QR-nya supaya tanda tangan tercetak di dokumen.</p>}
+      {isAdmin && slotConfidence === 'low' && (
+        <p title={slotReason ?? undefined} className="max-w-[290px] whitespace-normal break-words text-[11px] font-medium leading-snug text-amber-700">
+          Deteksi QR dokumen kurang yakin ({formatSlotConfidenceReason(slotReason)}) — cek via <strong>Atur posisi QR</strong> bila perlu.
+        </p>
+      )}
+      {isAdmin && hasReviewForm && reviewSlotConfidence === 'low' && (
+        <p title={reviewSlotReason ?? undefined} className="max-w-[290px] whitespace-normal break-words text-[11px] font-medium leading-snug text-amber-700">
+          Deteksi QR Form Review kurang yakin ({formatSlotConfidenceReason(reviewSlotReason)}) — cek via <strong>Atur posisi QR (Form Review)</strong> bila perlu.
+        </p>
+      )}
       {/* One line of actions: the signed PDF, the next step when a revision was
           asked, and everything else (QR placement, history, re-send) under "⋯". */}
       <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
@@ -283,10 +305,13 @@ export function ProcedureApprovalCell({
             actions={[
               {
                 key: 'qr', icon: <Crosshair className="size-3.5" />, label: slotsCount > 0 ? 'Atur ulang posisi QR' : 'Atur posisi QR',
-                // only after an approver has pressed Setujui
-                detail: !placeBeforeSending && approvedCount === 0 ? 'setelah disetujui' : `${slotsCount}/${roles.length}`, disabled: !placeBeforeSending && approvedCount === 0,
-                attention: !placeBeforeSending && approvedCount > 0 && slotsCount < roles.length, onSelect: () => setPlacing(true),
+                detail: `${slotsCount}/${roles.length}`, disabled: roles.length === 0,
+                attention: (!placeBeforeSending && approvedCount > 0 && slotsCount < roles.length) || (slotConfidence === 'low' && slotsCount < roles.length), onSelect: () => setPlacing(true),
               },
+              ...(hasReviewForm ? [{
+                key: 'qr-review', icon: <Crosshair className="size-3.5" />, label: reviewSlotsCount > 0 ? 'Atur ulang posisi QR (Form Review)' : 'Atur posisi QR (Form Review)',
+                detail: `${reviewSlotsCount}/${reviewSteps.length || roles.length}`, onSelect: () => setPlacingReview(true),
+              }] : []),
               ...(historyCount > 0 ? [{
                 key: 'history', icon: <History className="size-3.5" />, label: 'Riwayat revisi', detail: String(historyCount),
                 busy: notesLoading === 'history', disabled: notesLoading !== null, onSelect: () => { void openNotes('history') },
@@ -299,6 +324,7 @@ export function ProcedureApprovalCell({
         )}
       </div>
       {placing && <SignatureSlotEditor documentId={documentId} onClose={() => setPlacing(false)} onSaved={onSlotsChanged} />}
+      {placingReview && <SignatureSlotEditor documentId={documentId} part="review" onClose={() => setPlacingReview(false)} onSaved={onSlotsChanged} />}
       {notes && notesFor === 'latest' && notes.revisionRequest && (
         <RevisionCompareDialog
           history={notes.history}

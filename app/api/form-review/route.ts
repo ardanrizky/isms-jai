@@ -15,9 +15,9 @@ import { NextRequest, NextResponse } from 'next/server'
 import { getIsmsAdminFromRequest } from '@/lib/auth'
 import { query } from '@/lib/db'
 import { documentHandlers } from '@/lib/controlled-documents-api'
-import { ensureApprovalSchema, listRoles, saveSlots, type SignatureSlot, reviewFormsBeingSaved } from '@/lib/procedure-approval'
+import { ensureApprovalSchema, listRoles, saveSlots, setSlotMeta, type SignatureSlot, reviewFormsBeingSaved } from '@/lib/procedure-approval'
 import { parseReviewForm, reviewBoxes, reviewFormTitle, type ReviewFormData } from '@/lib/review-form'
-import { buildReviewFormPdf, REVIEW_SIGN_SLOTS } from '@/lib/review-form-pdf'
+import { buildReviewFormPdfWithSlots, type GeneratedReviewForm } from '@/lib/review-form-pdf'
 
 export const dynamic = 'force-dynamic'
 
@@ -58,12 +58,16 @@ function asUpload(request: NextRequest, method: 'POST' | 'PUT', data: ReviewForm
   return new NextRequest(request.url, { method, headers: { cookie: request.headers.get('cookie') ?? '' }, body: form })
 }
 
-// Each approver's QR and date go into the form's own box (by the position's name).
-async function placeSignatures(doc: Saved) {
+// Each approver's QR and date go directly to the coordinates returned by buildReviewFormPdfWithSlots.
+async function placeSignatures(doc: Saved, generated: GeneratedReviewForm) {
   const roles = (await listRoles('review_form')).filter((role) => doc.approval_roles.includes(role.code))
   const boxes = reviewBoxes(roles.map((role) => role.title))
-  const slots: SignatureSlot[] = roles.flatMap((role, i) => (boxes[i] ? [{ role_code: role.code, ...REVIEW_SIGN_SLOTS[boxes[i]!] }] : []))
+  const slots: SignatureSlot[] = roles.flatMap((role, i) => {
+    const spot = boxes[i] ? generated.slots[boxes[i]!] : undefined
+    return spot ? [{ role_code: role.code, ...spot }] : []
+  })
   await saveSlots(doc.id, doc.file_path, slots)
+  await setSlotMeta(doc.id, 'document', generated.confidence, generated.reason)
 }
 
 async function keepFields(documentId: number, data: ReviewFormData, username: string) {
@@ -100,8 +104,8 @@ export async function POST(request: NextRequest) {
     const data = parseReviewForm(body.form)
     if (typeof data === 'string') return NextResponse.json({ message: data }, { status: 400 })
 
-    const pdf = await buildReviewFormPdf(data)
-    const res = await whileSaving(data, () => handlers.POST(asUpload(request, 'POST', data, pdf, {
+    const generated = await buildReviewFormPdfWithSlots(data)
+    const res = await whileSaving(data, () => handlers.POST(asUpload(request, 'POST', data, generated.bytes, {
       approvalRoles: roleList(body.approvalRoles),
       note: typeof body.note === 'string' ? body.note : '',
     })))
@@ -109,7 +113,7 @@ export async function POST(request: NextRequest) {
     const { document } = await res.json() as { document: Saved }
 
     await keepFields(document.id, data, session.username)
-    await placeSignatures(document)
+    await placeSignatures(document, generated)
     return NextResponse.json({ document }, { status: 201 })
   } catch (error) {
     console.error('[form-review/POST]', error)
@@ -133,8 +137,8 @@ export async function PUT(request: NextRequest) {
     const existing = (await query<{ revision: number }>("SELECT revision FROM procedure_documents WHERE id = $1 AND kind = 'review_form'", [id])).rows[0]
     if (!existing) return NextResponse.json({ message: 'Form tidak ditemukan.' }, { status: 404 })
 
-    const pdf = await buildReviewFormPdf(data)
-    const res = await whileSaving(data, () => handlers.PUT(asUpload(request, 'PUT', data, pdf, {
+    const generated = await buildReviewFormPdfWithSlots(data)
+    const res = await whileSaving(data, () => handlers.PUT(asUpload(request, 'PUT', data, generated.bytes, {
       id: String(id),
       revision: String(existing.revision),
       approvalRoles: roleList(body.approvalRoles),
@@ -144,7 +148,7 @@ export async function PUT(request: NextRequest) {
     const payload = await res.json() as { document: Saved; approvalRestarted: boolean }
 
     await keepFields(id, data, session.username)
-    await placeSignatures(payload.document)
+    await placeSignatures(payload.document, generated)
     return NextResponse.json(payload)
   } catch (error) {
     console.error('[form-review/PUT]', error)
