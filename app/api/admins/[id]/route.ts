@@ -5,8 +5,9 @@ import { getIsmsAdminFromRequest, type AdminRole } from '@/lib/auth'
 import { query } from '@/lib/db'
 import { logActivity } from '@/lib/activity-log'
 import { EMAIL_HINT, isDeliverableEmail } from '@/lib/email-address'
+import { parseLoginScope } from '@/lib/login-scope'
 
-type AdminRow = { id: number; username: string; email: string | null; role: AdminRole; created_at: string; current_password?: string | null }
+type AdminRow = { id: number; username: string; email: string | null; role: AdminRole; created_at: string; current_password?: string | null; department_id?: number | null; section_id?: number | null }
 const ROLES: AdminRole[] = ['ism_admin', 'lobby', 'security', 'approver', 'it']
 
 // Role and password of YOUR OWN account can't be changed here (self-service
@@ -20,12 +21,12 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
   if (!session) return NextResponse.json({ message: 'Unauthorized.' }, { status: 401 })
 
   try {
-    const body = await request.json() as { role?: string; newPassword?: string; email?: string | null }
+    const body = await request.json() as { role?: string; newPassword?: string; email?: string | null; departmentId?: number | null; sectionId?: number | null }
     const isSelf = session.sub === Number(id)
     if (isSelf && (body.role !== undefined || body.newPassword !== undefined)) {
       return NextResponse.json({ message: 'Gunakan halaman Pengaturan untuk mengubah password akun Anda sendiri.' }, { status: 403 })
     }
-    const existing = await query<AdminRow>('SELECT id, username, email, role, created_at FROM admins WHERE id = $1', [id])
+    const existing = await query<AdminRow>('SELECT id, username, email, role, created_at, department_id, section_id FROM admins WHERE id = $1', [id])
     const target = existing.rows[0]
     if (!target) return NextResponse.json({ message: 'Akun admin tidak ditemukan.' }, { status: 404 })
 
@@ -36,6 +37,16 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
         await query('UPDATE admins SET email = $1 WHERE id = $2', [email, id])
         await logActivity(session, 'update', 'admin', id, `Mengubah email akun "${target.username}" menjadi ${email ?? '(kosong)'}`)
       }
+    }
+
+    const scopeProvided = body.departmentId !== undefined || body.sectionId !== undefined
+    const scope = scopeProvided ? parseLoginScope(body.departmentId, body.sectionId) : null
+    if (scopeProvided && !scope) {
+      return NextResponse.json({ message: 'Pilih departemen dan section yang valid.' }, { status: 400 })
+    }
+    if (scope && scope.departmentId !== null) {
+      const section = await query('SELECT 1 FROM sections WHERE id = $1 AND department_id = $2', [scope.sectionId, scope.departmentId])
+      if (section.rows.length === 0) return NextResponse.json({ message: 'Section tidak ditemukan pada departemen yang dipilih.' }, { status: 400 })
     }
 
     if (body.role !== undefined) {
@@ -50,6 +61,11 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
       await logActivity(session, 'update', 'admin', id, `Mengubah role "${target.username}" dari ${target.role} ke ${body.role}`)
     }
 
+    if (scope && scopeProvided) {
+      await query('UPDATE admins SET department_id = $1, section_id = $2 WHERE id = $3', [scope.departmentId, scope.sectionId, id])
+      await logActivity(session, 'update', 'admin', id, `Mengubah departemen/section akun "${target.username}"`)
+    }
+
     if (body.newPassword !== undefined) {
       if (body.newPassword.length < 6) return NextResponse.json({ message: 'Password minimal 6 karakter.' }, { status: 400 })
       const passwordHash = await bcrypt.hash(body.newPassword, 10)
@@ -57,7 +73,7 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
       await logActivity(session, 'update', 'admin', id, `Mereset password akun "${target.username}"`)
     }
 
-    const updated = await query<AdminRow>('SELECT id, username, email, role, created_at, current_password FROM admins WHERE id = $1', [id])
+    const updated = await query<AdminRow>('SELECT id, username, email, role, created_at, current_password, department_id, section_id FROM admins WHERE id = $1', [id])
     return NextResponse.json({ admin: updated.rows[0] })
   } catch (error) {
     console.error('[admins/[id]/PUT]', error)

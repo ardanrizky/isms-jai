@@ -11,6 +11,7 @@ import {
   type ReactNode,
 } from 'react'
 import { API_BASE_PATH } from '@/lib/config'
+import type { LoginScope } from '@/lib/login-scope'
 
 // 'approver': only "Persetujuan Saya" — never an admin (see sessionUser below).
 export type AdminRole = 'ism_admin' | 'lobby' | 'security' | 'approver' | 'it'
@@ -21,6 +22,8 @@ export type AdminUser = {
   email: string | null
   role: AdminRole
   department?: string | null
+  department_id?: number | null
+  section_id?: number | null
 }
 
 type LoginResult = { success: true; user: AdminUser } | { success: false; message: string }
@@ -33,7 +36,7 @@ type AuthContextValue = {
   /** Whoever is logged in, an Approver account included ("Persetujuan Saya", the navbar's logout). */
   sessionUser: AdminUser | null
   isLoading: boolean
-  login: (username: string, password: string, expectedRole?: AdminRole) => Promise<LoginResult>
+  login: (username: string, password: string, scope: LoginScope) => Promise<LoginResult>
   logout: () => Promise<void>
   checkAuth: () => Promise<void>
 }
@@ -76,12 +79,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => clearInterval(interval)
   }, [sessionUser, checkAuth])
 
-  const login = useCallback(async (username: string, password: string, expectedRole?: AdminRole): Promise<LoginResult> => {
+  const login = useCallback(async (username: string, password: string, scope: LoginScope): Promise<LoginResult> => {
     try {
       const res = await fetch(`${API_BASE_PATH}/api/auth/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username, password, expectedRole }),
+        body: JSON.stringify({
+          username,
+          password,
+          departmentId: scope.departmentId,
+          sectionId: scope.sectionId,
+        }),
       })
       const data = await res.json()
       if (res.ok) {

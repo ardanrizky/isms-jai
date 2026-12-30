@@ -36,7 +36,8 @@ import { useEscapeClose } from '@/hooks/useEscapeClose'
 import { copyText as copyToClipboard } from '@/lib/clipboard'
 
 type AdminRole = 'ism_admin' | 'lobby' | 'security' | 'approver' | 'it'
-type AdminRow = { id: number; username: string; email: string | null; role: AdminRole; created_at: string; current_password?: string | null }
+type AdminRow = { id: number; username: string; email: string | null; role: AdminRole; created_at: string; current_password?: string | null; department_id?: number | null; section_id?: number | null }
+type DepartmentOption = { id: number; name: string; sections: { id: number; name: string }[] }
 type CreatedAccountInfo = {
   id?: number
   username: string
@@ -90,6 +91,7 @@ export default function KelolaAdminPage() {
 
   const [admins, setAdmins] = useState<AdminRow[]>([])
   const [adminsLoading, setAdminsLoading] = useState(true)
+  const [departments, setDepartments] = useState<DepartmentOption[]>([])
   const [log, setLog] = useState<ActivityEntry[]>([])
   const [logLoading, setLogLoading] = useState(true)
   const [tab, setTab] = useState<'accounts' | 'log'>('accounts')
@@ -99,6 +101,8 @@ export default function KelolaAdminPage() {
   const [createEmail, setCreateEmail] = useState('')
   const [createPassword, setCreatePassword] = useState('')
   const [createRole, setCreateRole] = useState<AdminRole>('lobby')
+  const [createDepartment, setCreateDepartment] = useState('pusat')
+  const [createSection, setCreateSection] = useState('')
   const [showCreatePass, setShowCreatePass] = useState(false)
   const [createError, setCreateError] = useState('')
   const [revealedPasswords, setRevealedPasswords] = useState<Record<number, boolean>>({})
@@ -116,6 +120,8 @@ export default function KelolaAdminPage() {
 
   const [editingId, setEditingId] = useState<number | null>(null)
   const [editRole, setEditRole] = useState<AdminRole>('lobby')
+  const [editDepartment, setEditDepartment] = useState('pusat')
+  const [editSection, setEditSection] = useState('')
   const [editPassword, setEditPassword] = useState('')
   const [showEditPass, setShowEditPass] = useState(false)
   const [editEmail, setEditEmail] = useState('')
@@ -192,6 +198,13 @@ export default function KelolaAdminPage() {
   useEffect(() => {
     if (isLoggedIn && adminUser?.role === 'ism_admin') { loadAdmins(); loadLog() }
   }, [isLoggedIn, adminUser, loadAdmins, loadLog])
+
+  useEffect(() => {
+    fetch(`${API_BASE_PATH}/api/departments`, { cache: 'no-store' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => setDepartments(data?.departments ?? []))
+      .catch(() => setDepartments([]))
+  }, [])
 
   const { page, setPage, totalPages, pageItems: logPageItems, pageSize } = usePagination(log, 20)
 
@@ -270,7 +283,14 @@ export default function KelolaAdminPage() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
-        body: JSON.stringify({ username: createUsername.trim(), email: createEmail.trim() || undefined, password: createPassword, role: createRole }),
+        body: JSON.stringify({
+          username: createUsername.trim(),
+          email: createEmail.trim() || undefined,
+          password: createPassword,
+          role: createRole,
+          departmentId: createDepartment === 'pusat' ? null : Number(createDepartment),
+          sectionId: createDepartment === 'pusat' ? null : Number(createSection),
+        }),
       })
       const data = await res.json()
       if (!res.ok) throw new Error(data.message ?? 'Gagal membuat akun admin.')
@@ -291,6 +311,7 @@ export default function KelolaAdminPage() {
       setShowPassword(true)
       setCopiedField(null)
       setCreateUsername(''); setCreateEmail(''); setCreatePassword(''); setCreateRole('lobby')
+      setCreateDepartment('pusat'); setCreateSection('')
       loadAdmins(); loadLog()
     } catch (e) {
       setCreateError(e instanceof Error ? e.message : 'Terjadi kesalahan.')
@@ -302,6 +323,8 @@ export default function KelolaAdminPage() {
   const startEdit = (admin: AdminRow) => {
     setEditingId(admin.id)
     setEditRole(admin.role)
+    setEditDepartment(admin.department_id ? String(admin.department_id) : 'pusat')
+    setEditSection(admin.section_id ? String(admin.section_id) : '')
     setEditPassword('')
     setEditEmail(admin.email ?? '')
     setEditError('')
@@ -312,8 +335,12 @@ export default function KelolaAdminPage() {
     setEditError('')
     setEditSaving(true)
     try {
-      const body: { role?: AdminRole; newPassword?: string; email: string | null } = { email: editEmail.trim() || null }
-      if (!self) body.role = editRole
+      const body: { role?: AdminRole; newPassword?: string; email: string | null; departmentId?: number | null; sectionId?: number | null } = { email: editEmail.trim() || null }
+      if (!self) {
+        body.role = editRole
+        body.departmentId = editDepartment === 'pusat' ? null : Number(editDepartment)
+        body.sectionId = editDepartment === 'pusat' ? null : Number(editSection)
+      }
       if (!self && editPassword) body.newPassword = editPassword
       const res = await fetch(`${API_BASE_PATH}/api/admins/${id}`, {
         method: 'PUT',
@@ -477,6 +504,31 @@ export default function KelolaAdminPage() {
                     <option value="approver">Approver (Persetujuan Saya)</option>
                   </select>
                 </div>
+                <div>
+                  <label className="mb-1 block text-xs text-muted-foreground">Departemen</label>
+                  <select
+                    value={createDepartment}
+                    onChange={(e) => { setCreateDepartment(e.target.value); setCreateSection('') }}
+                    className={inputClass}
+                  >
+                    <option value="pusat">Pusat / Non-Departemen</option>
+                    {departments.map((department) => <option key={department.id} value={department.id}>{department.name}</option>)}
+                  </select>
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs text-muted-foreground">Section</label>
+                  <select
+                    value={createSection}
+                    onChange={(e) => setCreateSection(e.target.value)}
+                    disabled={createDepartment === 'pusat'}
+                    className={`${inputClass} disabled:cursor-not-allowed disabled:opacity-50`}
+                  >
+                    <option value="">{createDepartment === 'pusat' ? '-' : 'Pilih section'}</option>
+                    {(departments.find((department) => String(department.id) === createDepartment)?.sections ?? []).map((section) => (
+                      <option key={section.id} value={section.id}>{section.name}</option>
+                    ))}
+                  </select>
+                </div>
               </div>
               {createRole === 'approver' && (
                 <p className="mt-3 rounded-xl bg-secondary/60 px-3 py-2.5 text-xs leading-5 text-muted-foreground">
@@ -488,7 +540,7 @@ export default function KelolaAdminPage() {
                 <button
                   type="button"
                   onClick={submitCreate}
-                  disabled={creating || !createUsername.trim() || createPassword.length < 6 || (createRole === 'approver' && !createEmail.trim())}
+                  disabled={creating || !createUsername.trim() || createPassword.length < 6 || (createRole === 'approver' && !createEmail.trim()) || (createDepartment !== 'pusat' && !createSection)}
                   className="flex items-center gap-2 rounded-lg px-5 py-2 text-sm font-semibold text-white transition-all hover:opacity-90 disabled:opacity-50"
                   style={{ background: 'linear-gradient(135deg, var(--primary) 0%, var(--p-550) 100%)' }}
                 >
@@ -537,7 +589,7 @@ export default function KelolaAdminPage() {
                               isDeliverableEmail(admin.email)
                                 ? admin.email
                                 : <span className="inline-flex items-center gap-1 font-semibold text-amber-700" title={EMAIL_HINT}><AlertTriangle className="size-3.5 shrink-0" />{admin.email} (tidak bisa menerima email)</span>
-                            ) : '—'} · Dibuat {formatDate(admin.created_at)}
+                            ) : '—'} · Dibuat {formatDate(admin.created_at)} · {admin.department_id ? `${departments.find((d) => d.id === admin.department_id)?.name ?? 'Departemen'} / ${departments.find((d) => d.id === admin.department_id)?.sections.find((s) => s.id === admin.section_id)?.name ?? 'Section'}` : 'Pusat / Non-Departemen'}
                           </div>
                         </div>
                       </div>
@@ -649,6 +701,31 @@ export default function KelolaAdminPage() {
                                 </select>
                               </div>
                               <div>
+                                <label className="mb-1 block text-xs text-muted-foreground">Departemen</label>
+                                <select
+                                  value={editDepartment}
+                                  onChange={(e) => { setEditDepartment(e.target.value); setEditSection('') }}
+                                  className={inputClass}
+                                >
+                                  <option value="pusat">Pusat / Non-Departemen</option>
+                                  {departments.map((department) => <option key={department.id} value={department.id}>{department.name}</option>)}
+                                </select>
+                              </div>
+                              <div>
+                                <label className="mb-1 block text-xs text-muted-foreground">Section</label>
+                                <select
+                                  value={editSection}
+                                  onChange={(e) => setEditSection(e.target.value)}
+                                  disabled={editDepartment === 'pusat'}
+                                  className={`${inputClass} disabled:cursor-not-allowed disabled:opacity-50`}
+                                >
+                                  <option value="">{editDepartment === 'pusat' ? '-' : 'Pilih section'}</option>
+                                  {(departments.find((department) => String(department.id) === editDepartment)?.sections ?? []).map((section) => (
+                                    <option key={section.id} value={section.id}>{section.name}</option>
+                                  ))}
+                                </select>
+                              </div>
+                              <div>
                                 <div className="flex items-center justify-between mb-1">
                                   <label className="block text-xs text-muted-foreground">Reset password (opsional)</label>
                                   {editPassword && (
@@ -709,7 +786,7 @@ export default function KelolaAdminPage() {
                           <button
                             type="button"
                             onClick={() => submitEdit(admin.id, isSelf)}
-                            disabled={editSaving || (editPassword.length > 0 && editPassword.length < 6) || (!!editEmail.trim() && !isDeliverableEmail(editEmail))}
+                            disabled={editSaving || (editPassword.length > 0 && editPassword.length < 6) || (!!editEmail.trim() && !isDeliverableEmail(editEmail)) || (!isSelf && editDepartment !== 'pusat' && !editSection)}
                             className="flex items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-semibold text-white transition hover:opacity-90 disabled:opacity-50"
                             style={{ background: 'linear-gradient(135deg, var(--primary) 0%, var(--p-550) 100%)' }}
                           >

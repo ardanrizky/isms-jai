@@ -60,7 +60,6 @@ export function LoginModal({ open, onClose }: { open: boolean; onClose: () => vo
           subtitle="Masuk untuk mengelola Portal ISMS sesuai hak akses operasional Anda."
           successSubtitle="Mengalihkan ke Portal ISMS…"
           onSuccess={finish}
-          accessSelector
           onBack={onClose}
           usernameRef={usernameRef}
           topRight={(

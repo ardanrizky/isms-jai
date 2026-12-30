@@ -9,9 +9,10 @@ import { EMAIL_HINT, isDeliverableEmail } from '@/lib/email-address'
 import { getSmtpSettings, sendMail } from '@/lib/smtp'
 import { buildAccountCreatedEmail, LOGO_CID } from '@/lib/email-templates'
 import { resolveAppBaseUrl } from '@/lib/request-origin'
-import { API_BASE_PATH } from '@/lib/config'
-
-type AdminRow = { id: number; username: string; email: string | null; role: AdminRole; created_at: string; current_password?: string | null }
+import { API_BASE_PATH } from '@/lib/config'
+import { parseLoginScope } from '@/lib/login-scope'
+
+type AdminRow = { id: number; username: string; email: string | null; role: AdminRole; created_at: string; current_password?: string | null; department_id: number | null; section_id: number | null }
 const ROLES: AdminRole[] = ['ism_admin', 'lobby', 'security', 'approver', 'it']
 
 let schemaChecked = false
@@ -45,7 +46,7 @@ export async function GET(request: NextRequest) {
 
   try {
     await ensureAdminColumns()
-    const result = await query<AdminRow>('SELECT id, username, email, role, created_at, current_password FROM admins ORDER BY created_at ASC')
+    const result = await query<AdminRow>('SELECT id, username, email, role, created_at, current_password, department_id, section_id FROM admins ORDER BY created_at ASC')
     return NextResponse.json({ admins: result.rows })
   } catch (error) {
     console.error('[admins/GET]', error)
@@ -59,7 +60,7 @@ export async function POST(request: NextRequest) {
 
   try {
     await ensureAdminColumns()
-    const body = await request.json() as { username?: string; password?: string; role?: string; email?: string }
+    const body = await request.json() as { username?: string; password?: string; role?: string; email?: string; departmentId?: number | null; sectionId?: number | null }
     const username = typeof body.username === 'string' ? body.username.trim() : ''
     const password = typeof body.password === 'string' ? body.password : ''
     const email = typeof body.email === 'string' && body.email.trim() ? body.email.trim() : null
@@ -67,7 +68,19 @@ export async function POST(request: NextRequest) {
 
     if (!username) return NextResponse.json({ message: 'Username wajib diisi.' }, { status: 400 })
     if (password.length < 6) return NextResponse.json({ message: 'Password minimal 6 karakter.' }, { status: 400 })
-    if (!role || !ROLES.includes(role as AdminRole)) return NextResponse.json({ message: 'Role tidak valid.' }, { status: 400 })
+    if (!role || !ROLES.includes(role as AdminRole)) return NextResponse.json({ message: 'Role tidak valid.' }, { status: 400 })
+
+    const scope = parseLoginScope(body.departmentId, body.sectionId)
+
+    if (!scope) return NextResponse.json({ message: 'Pilih departemen dan section yang valid.' }, { status: 400 })
+
+    if (scope.departmentId !== null) {
+
+      const section = await query('SELECT 1 FROM sections WHERE id = $1 AND department_id = $2', [scope.sectionId, scope.departmentId])
+
+      if (section.rows.length === 0) return NextResponse.json({ message: 'Section tidak ditemukan pada departemen yang dipilih.' }, { status: 400 })
+
+    }
     if (email && !isDeliverableEmail(email)) return NextResponse.json({ message: `Email tidak valid. ${EMAIL_HINT}` }, { status: 400 })
     // An Approver account sees the requests sent to its address — without one it would see nothing.
     if (role === 'approver' && !email) return NextResponse.json({ message: 'Akun Approver wajib punya email — sama dengan email approver di Approver Pengesahan.' }, { status: 400 })
@@ -79,9 +92,9 @@ export async function POST(request: NextRequest) {
     if (existing.rows.length > 0) return NextResponse.json({ message: 'Username sudah dipakai.' }, { status: 409 })
 
     const passwordHash = await bcrypt.hash(password, 10)
-    const result = await query<AdminRow>(
-      'INSERT INTO admins (username, email, password_hash, role, current_password) VALUES ($1, $2, $3, $4, $5) RETURNING id, username, email, role, created_at, current_password',
-      [username, email, passwordHash, role, password]
+    const result = await query<AdminRow>(
+      'INSERT INTO admins (username, email, password_hash, role, current_password, department_id, section_id) VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id, username, email, role, created_at, current_password, department_id, section_id',
+      [username, email, passwordHash, role, password, scope.departmentId, scope.sectionId]
     )
     const created = result.rows[0]
 

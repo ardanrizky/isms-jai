@@ -24,7 +24,7 @@ export async function GET(request: NextRequest) {
 
     const payload = decoded as unknown as TokenPayload
 
-    const result = await query<AdminRow>('SELECT id, username, email, role FROM admins WHERE id = $1', [
+    const result = await query<{ id: number; username: string; email: string | null; role: 'ism_admin' | 'lobby' | 'security' | 'approver' | 'it'; department?: string | null; department_id?: number | null; section_id?: number | null }>('SELECT id, username, email, role, department_id, section_id FROM admins WHERE id = $1', [
       payload.sub,
     ])
     const admin = result.rows[0]

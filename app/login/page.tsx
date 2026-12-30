@@ -34,7 +34,6 @@ export default function LoginPage() {
         subtitle="Masuk untuk mengakses instrumen kendali ISMS ISO/IEC 27001, persetujuan dokumen berjenjang, dan tata kelola aset informasi."
         successSubtitle="Mengalihkan ke dashboard operasional…"
         onSuccess={handleSuccess}
-        accessSelector
         onBack={() => router.push('/')}
         usernameRef={usernameRef}
         topRight={

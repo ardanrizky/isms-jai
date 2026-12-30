@@ -5,6 +5,7 @@ import jwt, { type SignOptions } from 'jsonwebtoken'
 import { query } from '@/lib/db'
 import { getJwtSecret, isHttpsRequest } from '@/lib/auth'
 import { isLoginLocked, recordLoginFailure, recordLoginSuccess } from '@/lib/rate-limit'
+import { parseLoginScope, scopeMatches } from '@/lib/login-scope'
 
 const COOKIE_NAME = process.env.AUTH_COOKIE_NAME ?? 'isms_admin_session'
 const JWT_EXPIRES_IN = process.env.JWT_EXPIRES_IN ?? '8h'
@@ -16,14 +17,21 @@ type AdminRow = {
   email: string | null
   password_hash: string
   role: 'ism_admin' | 'lobby' | 'security' | 'approver' | 'it'
+  department_id: number | null
+  section_id: number | null
 }
 
 export async function POST(request: NextRequest) {
   try {
-    const { username, password, expectedRole } = await request.json()
+    const { username, password, departmentId, sectionId } = await request.json()
 
     if (typeof username !== 'string' || typeof password !== 'string' || !username.trim() || !password) {
       return NextResponse.json({ message: 'Username/Email dan password wajib diisi.' }, { status: 400 })
+    }
+
+    const scope = parseLoginScope(departmentId, sectionId)
+    if (!scope) {
+      return NextResponse.json({ message: 'Pilih departemen dan section yang valid.' }, { status: 400 })
     }
 
     const cleanIdentifier = username.trim()
@@ -39,21 +47,33 @@ export async function POST(request: NextRequest) {
 
     // Support logging in via username or email (case-insensitive & trimmed)
     const result = await query<AdminRow>(
-      'SELECT id, username, email, password_hash, role FROM admins WHERE LOWER(TRIM(username)) = LOWER(TRIM($1)) OR (email IS NOT NULL AND LOWER(TRIM(email)) = LOWER(TRIM($1))) LIMIT 1',
+      'SELECT id, username, email, password_hash, role, department_id, section_id FROM admins WHERE LOWER(TRIM(username)) = LOWER(TRIM($1)) OR (email IS NOT NULL AND LOWER(TRIM(email)) = LOWER(TRIM($1))) LIMIT 1',
       [cleanIdentifier]
     )
     const admin = result.rows[0]
 
-    // Same generic message whether the username doesn't exist or the
-    // password is wrong, so we don't leak which usernames are valid.
+    // Same generic message whether the username doesn't exist, the password is
+    // wrong, or the selected department/section doesn't match the account.
     if (!admin || !(await bcrypt.compare(password, admin.password_hash))) {
       recordLoginFailure(rateLimitKey)
-      return NextResponse.json({ message: 'Username atau password salah.' }, { status: 401 })
+      return NextResponse.json({ message: 'Username, password, atau pilihan departemen/section tidak sesuai.' }, { status: 401 })
     }
 
-    // Role selected on the sign-in screen is a routing aid. We don't block
-    // users if they forgot to change the tab, so they can seamlessly access their role dashboard.
-    void expectedRole
+    if (scope.departmentId !== null) {
+      const section = await query<{ id: number }>(
+        'SELECT id FROM sections WHERE id = $1 AND department_id = $2',
+        [scope.sectionId, scope.departmentId]
+      )
+      if (section.rows.length === 0) {
+        recordLoginFailure(rateLimitKey)
+        return NextResponse.json({ message: 'Section tidak ditemukan pada departemen yang dipilih.' }, { status: 400 })
+      }
+    }
+
+    if (!scopeMatches(admin, scope)) {
+      recordLoginFailure(rateLimitKey)
+      return NextResponse.json({ message: 'Username, password, atau pilihan departemen/section tidak sesuai.' }, { status: 401 })
+    }
 
     recordLoginSuccess(rateLimitKey)
 
@@ -63,7 +83,14 @@ export async function POST(request: NextRequest) {
     const token = jwt.sign({ sub: admin.id, username: admin.username, role: admin.role }, getJwtSecret(), signOptions)
 
     const response = NextResponse.json({
-      admin: { id: admin.id, username: admin.username, email: admin.email, role: admin.role },
+      admin: {
+        id: admin.id,
+        username: admin.username,
+        email: admin.email,
+        role: admin.role,
+        department_id: admin.department_id,
+        section_id: admin.section_id,
+      },
     })
 
     response.cookies.set(COOKIE_NAME, token, {

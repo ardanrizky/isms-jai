@@ -10,20 +10,19 @@ import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type R
 import {
   AlertCircle,
   ArrowLeft,
-  Building2,
+  Check,
+  ChevronDown,
   Eye,
   EyeOff,
   FileCheck2,
   KeyRound,
-  Laptop,
   Loader2,
   LockKeyhole,
   QrCode,
-  ShieldCheck,
   User,
   Users,
 } from 'lucide-react'
-import { useAuth, type AdminRole, type AdminUser } from '@/context/AuthContext'
+import { useAuth, type AdminUser } from '@/context/AuthContext'
 import { API_BASE_PATH } from '@/lib/config'
 import { welcomeAdmin, WELCOME_COVERED_MS } from '@/components/admin-welcome'
 import { SignalGrid } from '@/components/backgrounds'
@@ -79,13 +78,157 @@ function AuthStyles() {
 
 type Stats = { documents: number; proceduresApproved: number; visitsTotal: number; specialAreaApproved: number; photoApproved: number }
 
-const ACCESS_OPTIONS: { role: AdminRole; label: string; shortLabel: string; description: string; code: string; icon: typeof ShieldCheck }[] = [
-  { role: 'ism_admin', label: 'Admin ISMS', shortLabel: 'ISMS', description: 'Tata Kelola Portal & Dokumen', code: 'SYS-ADMIN', icon: ShieldCheck },
-  { role: 'it', label: 'Admin IT', shortLabel: 'IT Ops', description: 'Izin Alat IT & E-Sign Services', code: 'IT-OPS', icon: Laptop },
-  { role: 'lobby', label: 'Admin Lobby', shortLabel: 'Lobby', description: 'Pendaftaran & Kartu Tamu', code: 'LOBBY', icon: Building2 },
-  { role: 'security', label: 'Admin Security', shortLabel: 'Security', description: 'Pos Security & Gatepass', code: 'GATE-SEC', icon: KeyRound },
-  { role: 'approver', label: 'Approver', shortLabel: 'Approver', description: 'Persetujuan Dokumen & Pengesahan ISMS', code: 'APPROVER', icon: FileCheck2 },
-]
+type DepartmentsResponse = {
+  departments: { id: number; name: string; sections: { id: number; name: string }[] }[]
+}
+
+type SelectOption = { value: string; label: string; shortLabel?: string }
+
+function CustomSelect({
+  id,
+  value,
+  options,
+  onChange,
+  disabled = false,
+  align = 'left',
+}: {
+  id: string
+  value: string
+  options: SelectOption[]
+  onChange: (value: string) => void
+  disabled?: boolean
+  align?: 'left' | 'right'
+}) {
+  const [open, setOpen] = useState(false)
+  const [activeIndex, setActiveIndex] = useState(0)
+  const rootRef = useRef<HTMLDivElement>(null)
+  const listRef = useRef<HTMLUListElement>(null)
+  const selectedIndex = options.findIndex((option) => option.value === value)
+  const selected = options[selectedIndex]
+
+  useEffect(() => {
+    if (!open) return
+    const handleOutside = (event: MouseEvent) => {
+      if (!rootRef.current?.contains(event.target as Node)) setOpen(false)
+    }
+    document.addEventListener('mousedown', handleOutside)
+    return () => document.removeEventListener('mousedown', handleOutside)
+  }, [open])
+
+  useEffect(() => {
+    if (!open) return
+    const active = listRef.current?.querySelector<HTMLElement>(`[data-index="${activeIndex}"]`)
+    active?.scrollIntoView({ block: 'nearest' })
+  }, [open, activeIndex])
+
+  const openList = () => {
+    if (disabled) return
+    setActiveIndex(selectedIndex >= 0 ? selectedIndex : 0)
+    setOpen(true)
+  }
+
+  const selectValue = (next: string) => {
+    onChange(next)
+    setOpen(false)
+  }
+
+  const handleKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
+    if (disabled) return
+    if (event.key === 'ArrowDown') {
+      event.preventDefault()
+      if (!open) openList()
+      else setActiveIndex((index) => Math.min(index + 1, options.length - 1))
+    } else if (event.key === 'ArrowUp') {
+      event.preventDefault()
+      if (!open) openList()
+      else setActiveIndex((index) => Math.max(index - 1, 0))
+    } else if (event.key === 'Home') {
+      if (open) {
+        event.preventDefault()
+        setActiveIndex(0)
+      }
+    } else if (event.key === 'End') {
+      if (open) {
+        event.preventDefault()
+        setActiveIndex(Math.max(options.length - 1, 0))
+      }
+    } else if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault()
+      if (!open) openList()
+      else if (options[activeIndex]) selectValue(options[activeIndex].value)
+    } else if (event.key === 'Escape' && open) {
+      event.preventDefault()
+      setOpen(false)
+    } else if (event.key === 'Tab' && open) {
+      setOpen(false)
+    }
+  }
+
+  return (
+    <div ref={rootRef} className="relative">
+      <button
+        type="button"
+        id={id}
+        role="combobox"
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-controls={`${id}-listbox`}
+        aria-activedescendant={open && options.length > 0 ? `${id}-option-${activeIndex}` : undefined}
+        disabled={disabled}
+        onClick={() => (open ? setOpen(false) : openList())}
+        onKeyDown={handleKeyDown}
+        className="flex h-10 w-full items-center justify-between gap-2 rounded-xl border border-border bg-card px-3 text-left text-xs sm:text-sm font-medium text-foreground shadow-2xs outline-none transition-all focus:border-primary focus:ring-2 focus:ring-primary/20 disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
+      >
+        <span className="min-w-0 flex-1 truncate" title={selected?.label ?? '-'}>{selected?.shortLabel ?? selected?.label ?? '-'}</span>
+        <ChevronDown className={`size-4 shrink-0 text-muted-foreground transition-transform duration-200 ${open ? 'rotate-180 text-primary' : ''}`} />
+      </button>
+
+      <ul
+        ref={listRef}
+        id={`${id}-listbox`}
+        role="listbox"
+        aria-labelledby={id}
+        aria-hidden={!open}
+        className={`absolute z-30 mt-1.5 max-h-60 min-w-full w-max max-w-[min(20rem,calc(100vw-2rem))] overflow-y-auto rounded-xl border border-border bg-card p-1.5 shadow-lg shadow-black/10 transition-all duration-150 ease-out ${
+          align === 'right' ? 'right-0 origin-top-right' : 'left-0 origin-top-left'
+        } ${
+          open
+            ? 'pointer-events-auto visible translate-y-0 scale-100 opacity-100'
+            : 'pointer-events-none invisible -translate-y-1 scale-[0.98] opacity-0'
+        }`}
+      >
+        {options.length === 0 ? (
+          <li className="px-3 py-2 text-xs text-muted-foreground">Tidak ada pilihan</li>
+        ) : options.map((option, index) => {
+          const isSelected = option.value === value
+          const isActive = index === activeIndex
+          return (
+            <li
+              key={option.value}
+              id={`${id}-option-${index}`}
+              role="option"
+              aria-selected={isSelected}
+              data-index={index}
+              onMouseEnter={() => setActiveIndex(index)}
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => selectValue(option.value)}
+              className={`flex cursor-pointer items-center justify-between gap-3 rounded-lg px-3 py-2 text-xs sm:text-sm transition-colors ${
+                isSelected
+                  ? 'bg-primary/10 font-semibold text-primary'
+                  : isActive
+                    ? 'bg-primary/10 text-primary'
+                    : 'text-foreground'
+              }`}
+            >
+              <span className="whitespace-normal">{option.label}</span>
+              {isSelected && <Check className="size-3.5 shrink-0 text-primary" />}
+            </li>
+          )
+        })}
+      </ul>
+    </div>
+  )
+}
 
 const MESSAGES = [
   { icon: FileCheck2, title: 'Dokumen Terkendali', body: 'Prosedur, form, dan standar ISMS selalu tersedia dalam revisi terbaru.' },
@@ -244,7 +387,6 @@ export function AuthSplitLogin({
   onBack,
   topRight,
   usernameRef,
-  accessSelector = false,
 }: {
   kiosk?: boolean
   eyebrow: string
@@ -255,7 +397,6 @@ export function AuthSplitLogin({
   onBack?: () => void
   topRight?: ReactNode
   usernameRef?: React.RefObject<HTMLInputElement | null>
-  accessSelector?: boolean
 }) {
   const { login } = useAuth()
   const [username, setUsername] = useState('')
@@ -265,16 +406,34 @@ export function AuthSplitLogin({
   const [error, setError] = useState<string | null>(null)
   const [submitting, setSubmitting] = useState(false)
   const [success, setSuccess] = useState(false)
-  const [selectedRole, setSelectedRole] = useState<AdminRole>('ism_admin')
+  const [departments, setDepartments] = useState<DepartmentsResponse['departments']>([])
+  const [departmentId, setDepartmentId] = useState('pusat')
+  const [sectionId, setSectionId] = useState('')
   const timer = useRef<number | null>(null)
 
   useEffect(() => () => { if (timer.current) window.clearTimeout(timer.current) }, [])
 
+  useEffect(() => {
+    fetch(`${API_BASE_PATH}/api/departments`, { cache: 'no-store' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: DepartmentsResponse | null) => setDepartments(data?.departments ?? []))
+      .catch(() => setDepartments([]))
+  }, [])
+
+  const selectedDepartment = departments.find((d) => String(d.id) === departmentId)
+
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault()
     setError(null)
+    if (departmentId !== 'pusat' && !sectionId) {
+      setError('Pilih section terlebih dahulu.')
+      return
+    }
     setSubmitting(true)
-    const result = await login(username, password, accessSelector ? selectedRole : undefined)
+    const result = await login(username, password, {
+      departmentId: departmentId === 'pusat' ? null : Number(departmentId),
+      sectionId: departmentId === 'pusat' ? null : Number(sectionId),
+    })
     setSubmitting(false)
     if (result.success) {
       setSuccess(true)
@@ -289,8 +448,6 @@ export function AuthSplitLogin({
       setError(result.message)
     }
   }
-
-  const activeOption = ACCESS_OPTIONS.find((opt) => opt.role === selectedRole)
 
   return (
     <div className="grid min-h-screen w-full grid-cols-1 bg-background lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
@@ -332,60 +489,47 @@ export function AuthSplitLogin({
                 </p>
 
                 <form onSubmit={handleSubmit} className="mt-6 flex flex-col gap-4">
-                  {/* Clean Segmented Role Selector */}
-                  {accessSelector && (
-                    <fieldset className="space-y-1.5">
-                      <div className="flex items-center justify-between">
-                        <legend className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground font-mono">
-                          Pilih Hak Akses (Role)
-                        </legend>
-                        <span className="font-mono text-[10px] text-primary font-bold">
-                          {activeOption?.code}
-                        </span>
-                      </div>
-                      <div className="grid grid-cols-2 gap-2">
-                        {ACCESS_OPTIONS.map((option, idx) => {
-                          const isSelected = selectedRole === option.role
-                          return (
-                            <button
-                              key={option.role}
-                              type="button"
-                              aria-pressed={isSelected}
-                              onClick={() => {
-                                setSelectedRole(option.role)
-                                setError(null)
-                              }}
-                              className={`group rounded-xl border p-2.5 text-left transition-all cursor-pointer ${
-                                idx === 4 ? 'col-span-2' : ''
-                              } ${
-                                isSelected
-                                  ? 'border-primary bg-primary/10 shadow-2xs ring-1 ring-primary/30'
-                                  : 'border-border bg-secondary/40 hover:bg-secondary hover:border-border/80'
-                              }`}
-                            >
-                              <div className="flex items-center justify-between gap-1">
-                                <span className={`text-xs font-bold ${isSelected ? 'text-primary' : 'text-foreground'}`}>
-                                  {option.label}
-                                </span>
-                                <span
-                                  className={`rounded px-1.5 py-0.5 font-mono text-[9px] font-bold ${
-                                    isSelected
-                                      ? 'bg-primary text-primary-foreground'
-                                      : 'bg-card border border-border text-muted-foreground'
-                                  }`}
-                                >
-                                  {option.code}
-                                </span>
-                              </div>
-                              <span className="mt-0.5 block text-[10.5px] leading-snug text-muted-foreground line-clamp-1">
-                                {option.description}
-                              </span>
-                            </button>
-                          )
-                        })}
-                      </div>
-                    </fieldset>
-                  )}
+                  {/* Departemen + Section */}
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <div className="space-y-1.5 text-left">
+                      <label htmlFor={kiosk ? 'klf-department' : 'lm-department'} className="block text-xs font-bold text-foreground">
+                        Departemen
+                      </label>
+                      <CustomSelect
+                        id={kiosk ? 'klf-department' : 'lm-department'}
+                        value={departmentId}
+                        onChange={(next) => {
+                          setDepartmentId(next)
+                          setSectionId('')
+                          setError(null)
+                        }}
+                        options={[
+                          { value: 'pusat', label: 'Pusat / Non-Departemen', shortLabel: 'Pusat' },
+                          ...departments.map((department) => ({ value: String(department.id), label: department.name })),
+                        ]}
+                      />
+                    </div>
+                    <div className="space-y-1.5 text-left">
+                      <label htmlFor={kiosk ? 'klf-section' : 'lm-section'} className="block text-xs font-bold text-foreground">
+                        Section
+                      </label>
+                      <CustomSelect
+                        id={kiosk ? 'klf-section' : 'lm-section'}
+                        value={sectionId}
+                        onChange={setSectionId}
+                        disabled={departmentId === 'pusat'}
+                        align="right"
+                        options={
+                          departmentId === 'pusat'
+                            ? [{ value: '', label: '-' }]
+                            : [
+                                { value: '', label: 'Pilih section' },
+                                ...(selectedDepartment?.sections ?? []).map((section) => ({ value: String(section.id), label: section.name })),
+                              ]
+                        }
+                      />
+                    </div>
+                  </div>
 
                   {/* Username Boxed Input */}
                   <div className="space-y-1.5 text-left">
@@ -479,11 +623,7 @@ export function AuthSplitLogin({
                       ) : (
                         <>
                           <LockKeyhole className="size-3.5 text-primary-foreground/80" />
-                          <span>
-                            {accessSelector
-                              ? `Masuk sebagai ${activeOption?.label || 'Admin'}`
-                              : 'Masuk ke Sistem'}
-                          </span>
+                          <span>Masuk ke Sistem</span>
                         </>
                       )}
                     </span>
