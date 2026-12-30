@@ -25,7 +25,7 @@ Fokus pertama: **tampilan login + keterhubungan akun dengan departemen/section**
 - `admins` saat ini belum punya kolom departemen/section → perlu migrasi `admins.department_id` + `admins.section_id` (nullable, FK ke `departments`/`sections`).
 - Perlu cara mengatur departemen/section pada akun (minimal di form `kelola-admin`; detail penuh bisa menyusul di task 06).
 - Keputusan: **Opsi A** — dropdown Departemen punya opsi **"Pusat / Non-Departemen"** (section nonaktif) untuk akun pusat (`ism_admin`, `it`, `lobby`, `security`, `approver`). Akun pusat dicek `department_id IS NULL AND section_id IS NULL`; akun section wajib cocok dept + section.
-- Rename **Admin Lobby → Admin Security** tetap di task 02; tidak mengubah mekanisme login. Akun Admin Security (role internal `lobby`) tetap akun pusat, login lewat "Pusat / Non-Departemen".
+- Rename **Admin Lobby → Security** (setelah merge Pos Security) tetap di task 02/05; tidak mengubah mekanisme login. Akun Security (role internal `lobby`) tetap akun pusat, login lewat "Pusat / Non-Departemen".
 - Tahap ini dulu: tampilan login + validasi keterhubungan. Perbaikan logout, redirect beranda, dan kiosk tetap bagian task 01 namun dikerjakan setelah login disetujui.
 
 ## Kondisi sekarang

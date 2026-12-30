@@ -1,21 +1,22 @@
-# 05 — Hapus Menu/Setting Pos Security
+# 05 - Hapus Pos Security & Pengaturan Pos
 
-Status: Belum mulai
-Prioritas: 5 (butuh keputusan final)
-Estimasi: 0.5–1 hari
+Status: Belum mulai (keputusan final sudah ada; eksekusi bersama task 02)
+Prioritas: 5 (sudah ada keputusan final, tetap hati-hati dengan data lama)
+Estimasi: 0.5-1 hari
 Pemilik saran: A
-Dependensi: keputusan final soal menu yang dihapus vs rename (lihat task 02)
+Dependensi: task 02 (rename Admin Lobby -> Security dan merge fungsi Pos Security)
 
 ## Tujuan
 
-Menghapus fitur/menu Pos Security yang sudah tidak dipakai sesuai permintaan Leader/Admin ISMS, tanpa merusak data kunjungan lama. Pos Security dihapus karena isinya sama/redundant dengan Admin Lobby, yang di-rename menjadi Admin Security (task `02`).
+Menghapus Pos Security dan menu/setting "Pengaturan Pos" sesuai keputusan final, setelah seluruh fungsi kiosk-nya digabungkan ke Admin Lobby yang di-rename menjadi "Security", tanpa merusak data kunjungan lama.
 
-## Keputusan yang sudah dikonfirmasi
+## Keputusan final (2026-12-30)
 
-- Admin Lobby dan Pos Security isinya sama → cukup satu halaman/role operasional: **Admin Security**.
-- **Role `security` dihapus**, **role `lobby` dipertahankan** dengan label UI "Admin Security".
-- Pos Security (halaman, menu, pengaturan) dihapus; fitur kunjungan difokuskan di Admin Security.
-- Admin Security melihat semua hasil registrasi tamu dari akun departemen/section.
+- Pos Security akan dihilangkan.
+- Menu/setting "Pengaturan Pos" akan dihilangkan.
+- Fungsi Pos Security digabungkan ke Admin Lobby.
+- Admin Lobby di-rename menjadi **Security**.
+- Data kunjungan lama tetap utuh; jangan hapus tabel/migrasi lama.
 
 ## Kondisi sekarang (perlu diverifikasi ulang)
 
@@ -28,31 +29,33 @@ Menghapus fitur/menu Pos Security yang sudah tidak dipakai sesuai permintaan Lea
 
 ## Langkah
 
-1. Inventarisasi semua referensi `security`, `admin-pos-security`, menu "Pengaturan Pos Security" di UI dan API.
-2. Pastikan menu yang dihapus: halaman/menu Pos Security dan menu "Pengaturan Pos Security". Cek juga `kelola-pos` yang bisa mematikan station lobby/security.
-3. Hapus menu + akses halaman Pos Security dari navigasi admin dan login pilihan role (koordinasi dengan task `02`).
-4. Nonaktifkan akun/role security dari login (jangan hapus data lama; cukup blokir akses atau gabungkan ke role Admin Security).
-5. Pastikan halaman/route lama tidak error (redirect atau 404 yang rapi).
-6. Jalankan `npm test` + cek manual halaman admin lain.
+1. Inventarisasi semua referensi `security`, `admin-pos-security`, Pos Security, dan "Pengaturan Pos" di UI dan API.
+2. Pastikan seluruh fungsi pendaftaran/kartu Pos Security sudah tersedia di halaman Security (dulu Admin Lobby), termasuk Visitor, Vendor, Supplier, Affiliate, approval, scan, dan pengembalian kartu.
+3. Hapus menu "Pengaturan Pos"/"Pos Security" dari navigasi admin dan akses halaman Pos Security.
+4. Arahkan route lama ke halaman Security atau 404 yang rapi.
+5. Nonaktifkan akun/role `security` dari login atau petakan ke halaman Security (jangan hapus data lama).
+6. Pastikan halaman/route lama tidak error.
+7. Jalankan `npm test` + cek manual halaman admin lain.
 
 ## Definisi selesai
 
-- Tidak ada menu "Pengaturan Pos Security" di dashboard admin.
-- Login/role security tidak bisa akses fitur yang sudah dihapus.
+- Tidak ada menu/halaman "Pos Security" dan "Pengaturan Pos" di dashboard admin.
+- Login/role security tidak bisa mengakses fitur yang sudah dihapus; diarahkan dengan aman bila perlu.
+- Semua fungsi kiosk Pos Security tersedia di halaman Security (dulu Admin Lobby).
 - Data kunjungan lama tetap utuh di database.
 - Test dan build lolos.
 
 ## Catatan risiko
 
 - Jangan hapus tabel/migrasi lama; cukup nonaktifkan di aplikasi.
-- Koordinasi dengan task 02 (rename Admin Lobby → Admin Security) agar hanya tersisa satu halaman/role operasional.
-- Role `security` dihapus; role `lobby` dipertahankan sebagai Admin Security. Akun lama ber-role `security` dinonaktifkan atau dimigrasikan ke `lobby`, jangan dihapus datanya.
+- Role internal `lobby`/`security` ditangani hati-hati agar akun lama dan data kunjungan tetap aman.
 
 ## Checkpoint
 
-- [ ] Koordinasi dengan task 02 (rename Admin Lobby → Admin Security)
+- [x] Keputusan final: Pos Security + Pengaturan Pos dihapus, digabung ke Admin Lobby -> rename "Security"
 - [ ] Inventarisasi referensi selesai
-- [ ] Menu & akses dihapus/nonaktif
+- [ ] Fungsi Pos Security tergabung di halaman Security
+- [ ] Menu & akses Pos Security/Pengaturan Pos dihapus/nonaktif
 - [ ] Verifikasi manual
 - [ ] Test & build
 - [ ] Commit + update `checkpoint.md`

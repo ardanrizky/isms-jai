@@ -10,9 +10,8 @@ Acuan: rekaman rapat Leader & Admin ISMS + catatan Randi
 Melanjutkan Web ISMS (Next.js 16 App Router + PostgreSQL + `storage/` lokal, self-hosted PM2) sesuai permintaan Leader dan Admin ISMS:
 
 1. Approval e-sign QR presisi untuk Prosedur & Form Review, termasuk Form Review yang isinya panjang.
-2. Pembersihan fitur Pos Security yang tidak dipakai.
-3. Rename Admin Lobby → Admin Security (menunggu kejelasan istilah).
-4. Akun per section/departemen (`PGA/IR`, `PGA/QSA`, `PGA/HR`, ...) untuk registrasi tamu/vendor/affiliate dan upload dokumen + approval atasan.
+2. Penghapusan Pos Security & Pengaturan Pos, penggabungan fungsinya ke Admin Lobby, lalu rename Admin Lobby -> Security (keputusan final 2026-12-30).
+3. Akun per section/departemen (`PGA/IR`, `PGA/QSA`, `PGA/HR`, ...) untuk registrasi tamu/vendor/affiliate dan upload dokumen + approval atasan.
 5. Halaman login tunggal, role terdeteksi otomatis dari akun.
 6. Direct link / URL readable per folder & file (internal, untuk memberi tahu admin).
 7. Approval e-sign dokumen section (meniru alur Prosedur, approver dinamis).
@@ -34,10 +33,10 @@ Penomoran file = urutan eksekusi.
 | # | File | Task | Risiko | Estimasi | Pemilik saran |
 |---|---|---|---|---|---|
 | 1 | `01-perbaikan-login.md` | Login tunggal, auto-detect role, logout + tombol beranda kiosk | Rendah — hanya UI/redirect, tidak sentuh data; dampak langsung terasa | 1–2 hari | A |
-| 2 | `02-rename-admin-lobby-security.md` | Rename Admin Lobby → Admin Security (Pos Security dihapus; satu halaman operasional) | Rendah — ganti teks/role, reversible | 0.5 hari | A |
+| 2 | `02-rename-admin-lobby-security.md` | Rename Admin Lobby -> Security (setelah merge Pos Security) | Rendah - ganti teks/role, reversible | 0.5-1 hari | A |
 | 3 | `03-kotak-qr-dan-review.md` | Kotak QR presisi + Form Review fleksibel | Sedang — terisolasi di logika PDF, bisa diuji tanpa data kating | 3–5 hari | B |
 | 4 | `04-direct-link-folder-file.md` | Direct link folder/file | Sedang–rendah — tambahan fitur, tidak mengubah alur lama | 1–2 hari | A |
-| 5 | `05-hapus-pos-security.md` | Hapus menu/setting Pos Security | Sedang–tinggi — hapus menu/akses, sentuh guard & data kunjungan lama; butuh keputusan final | 0.5–1 hari | A |
+| 5 | `05-hapus-pos-security.md` | Hapus Pos Security & Pengaturan Pos (fitur digabung ke Admin Lobby/Security) | Sedang-tinggi - hapus menu/akses, sentuh guard & data kunjungan lama; keputusan final sudah ada | 0.5-1 hari | A |
 | 6 | `06-akun-section-dan-tamu.md` | Akun per section + pre-registration tamu/vendor/affiliate | Tinggi — schema baru, scoping akses, tunggu daftar section & keputusan Pak Hayu | 4–7 hari | A+B |
 | 7 | `07-approval-esign-dokumen-section.md` | E-sign approval dokumen section | Tinggi — generalisasi mesin approval, butuh contoh file & approver dari GSE | 5–10 hari | B |
 
@@ -63,7 +62,7 @@ Penomoran file = urutan eksekusi.
 - [ ] Daftar lengkap section yang dibuatkan akun (dari Leader/GSE).
 - [ ] Standarisasi jumlah approver dokumen departemen (dari GSE).
 - [ ] Contoh file dokumen departemen: A4, A3, Masterlist, Department Profile, Risk Evaluation Sheet (dari Mbak Admin).
-- [ ] Konfirmasi rename "Admin Lobby" → "Admin Security" dan penghapusan menu Pos Security.
+- [x] Konfirmasi rename/penghapusan: Pos Security & Pengaturan Pos dihapus, fungsinya digabung ke Admin Lobby, lalu Admin Lobby di-rename menjadi "Security".
 - [ ] Konsep QR/barcode untuk tamu (tunggu Pak Hayu).
 - [ ] Batas tamu yang wajib diinput section vs tetap diinput security (tunggu Pak Hayu).
 - [ ] Role `it` dan `approver` tetap dipertahankan?

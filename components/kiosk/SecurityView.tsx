@@ -275,7 +275,7 @@ function RegisterModal({ cardType: initialCardType = 'visitor', editing, onClose
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className="w-full max-w-lg rounded-2xl border border-border bg-card shadow-2xl flex flex-col max-h-[92vh] sm:max-h-[90vh] overflow-hidden animate-in fade-in zoom-in-95 duration-150"
+        className="w-full max-w-5xl rounded-2xl border border-border bg-card shadow-2xl flex flex-col max-h-[92vh] sm:max-h-[90vh] overflow-hidden animate-in fade-in zoom-in-95 duration-150"
       >
         <div className="flex items-center justify-between bg-primary px-6 py-4 text-primary-foreground flex-shrink-0">
           <h2 className="text-base sm:text-lg font-bold">{title}</h2>
@@ -290,9 +290,9 @@ function RegisterModal({ cardType: initialCardType = 'visitor', editing, onClose
         </div>
 
         <form onSubmit={handleSubmit} className="flex flex-col flex-1 min-h-0 overflow-hidden">
-          <div className="flex-1 overflow-y-auto p-5 sm:p-6 space-y-4 overscroll-contain">
+          <div className="flex flex-1 min-h-0 flex-col gap-4 overflow-hidden p-5 sm:p-6">
             {/* 1. Jenis Kartu */}
-            <div role="group" aria-label="Jenis kartu">
+            <div role="group" aria-label="Jenis kartu" className="flex-shrink-0">
               <span className={labelClass}>Jenis Kartu</span>
               <div className="flex flex-wrap gap-1.5">
                 {SECURITY_CARD_TYPES.map((type) => (
@@ -311,28 +311,9 @@ function RegisterModal({ cardType: initialCardType = 'visitor', editing, onClose
               {cardTypeLocked && <p className="mt-1.5 text-[11px] text-muted-foreground">Kartu sudah diberikan — jenisnya tidak bisa diubah lagi.</p>}
             </div>
 
-            {/* 2. Nama Perusahaan / Instansi (Paling Atas) */}
-            <label className="block">
-              <span className={labelClass}>Nama Perusahaan / Instansi</span>
-              <input
-                value={companyRemark}
-                onChange={(e) => onCompanyChange(e.target.value)}
-                list="guest-history-companies"
-                autoComplete="off"
-                required
-                placeholder="Ketik atau pilih nama perusahaan..."
-                className={inputClass}
-              />
-              <datalist id="guest-history-companies">
-                {allCompanies.map((c) => (
-                  <option key={c} value={c} />
-                ))}
-              </datalist>
-              <p className="mt-1 text-[11px] text-muted-foreground">Perusahaan otomatis tersimpan dan disarankan untuk kunjungan berikutnya.</p>
-            </label>
-
-            {/* 3. Identitas Tamu (Tamu Utama & Rombongan Seragam & Ketat) */}
-            <div className="rounded-xl border border-border/80 bg-secondary/15 p-3.5 space-y-3">
+            <div className="grid min-h-0 flex-1 grid-cols-1 gap-4 overflow-y-auto lg:grid-cols-12 lg:grid-rows-[minmax(0,1fr)] lg:overflow-hidden">
+              {/* Kanan: Identitas Tamu (Tamu Utama & Rombongan) */}
+              <div className="order-2 min-h-0 space-y-3 rounded-xl border border-border/80 bg-secondary/15 p-3.5 pb-4 lg:col-span-7 lg:overflow-y-auto lg:overscroll-contain">
               <div className="flex items-center justify-between">
                 <div>
                   <span className="text-xs font-bold text-foreground block">
@@ -596,42 +577,70 @@ function RegisterModal({ cardType: initialCardType = 'visitor', editing, onClose
                   </button>
                 </div>
               )}
+              </div>
+
+              <div className="order-1 min-h-0 space-y-3 rounded-xl border border-border/80 bg-card p-3.5 sm:p-4 lg:col-span-5 lg:overflow-y-auto lg:overscroll-contain">
+                <div>
+                  <span className="block text-xs font-bold text-foreground">Data Kunjungan</span>
+                  <span className="text-[10px] text-muted-foreground">Perusahaan, PIC, tujuan, dan jadwal</span>
+                </div>
+
+                {/* Nama Perusahaan / Instansi */}
+                <label className="block">
+                  <span className={labelClass}>Nama Perusahaan / Instansi</span>
+                  <input
+                    value={companyRemark}
+                    onChange={(e) => onCompanyChange(e.target.value)}
+                    list="guest-history-companies"
+                    autoComplete="off"
+                    required
+                    placeholder="Ketik atau pilih nama perusahaan..."
+                    className={inputClass}
+                  />
+                  <datalist id="guest-history-companies">
+                    {allCompanies.map((c) => (
+                      <option key={c} value={c} />
+                    ))}
+                  </datalist>
+                  <p className="mt-1 text-[11px] text-muted-foreground">Perusahaan otomatis tersimpan dan disarankan untuk kunjungan berikutnya.</p>
+                </label>
+
+                {/* PIC JAI yang Ditemui */}
+                <label className="block">
+                  <span className={labelClass}>PIC JAI yang Ditemui</span>
+                  <input
+                    value={picJai}
+                    onChange={(e) => setPicJai(e.target.value)}
+                    required
+                    placeholder="Nama PIC atau departemen di JAI..."
+                    className={inputClass}
+                  />
+                </label>
+
+                {/* Tujuan */}
+                <label className="block">
+                  <span className={labelClass}>Tujuan</span>
+                  <input
+                    value={purpose}
+                    onChange={(e) => setPurpose(e.target.value)}
+                    required
+                    placeholder="Keperluan / tujuan kunjungan..."
+                    className={inputClass}
+                  />
+                </label>
+
+                {/* Tanggal Kunjungan */}
+                <label className="block">
+                  <span className={labelClass}>Tanggal Kunjungan (opsional, isi jika dijadwalkan)</span>
+                  <input
+                    type="date"
+                    value={visitDate}
+                    onChange={(e) => setVisitDate(e.target.value)}
+                    className={inputClass}
+                  />
+                </label>
+              </div>
             </div>
-
-            {/* 4. PIC JAI yang Ditemui */}
-            <label className="block">
-              <span className={labelClass}>PIC JAI yang Ditemui</span>
-              <input
-                value={picJai}
-                onChange={(e) => setPicJai(e.target.value)}
-                required
-                placeholder="Nama PIC atau departemen di JAI..."
-                className={inputClass}
-              />
-            </label>
-
-            {/* 5. Tujuan */}
-            <label className="block">
-              <span className={labelClass}>Tujuan</span>
-              <input
-                value={purpose}
-                onChange={(e) => setPurpose(e.target.value)}
-                required
-                placeholder="Keperluan / tujuan kunjungan..."
-                className={inputClass}
-              />
-            </label>
-
-            {/* 6. Tanggal Kunjungan */}
-            <label className="block">
-              <span className={labelClass}>Tanggal Kunjungan (opsional, isi jika dijadwalkan)</span>
-              <input
-                type="date"
-                value={visitDate}
-                onChange={(e) => setVisitDate(e.target.value)}
-                className={inputClass}
-              />
-            </label>
 
             {error && (
               <p className="rounded-xl border border-destructive/20 bg-destructive/10 px-3 py-2.5 text-xs text-destructive">
