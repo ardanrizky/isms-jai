@@ -7,8 +7,6 @@ export type Companion = {
   returned_at?: string | null
 }
 
-const MAX_COMPANIONS = 20
-
 let colsEnsured = false
 export async function ensureRegistrationIdsColumns(): Promise<void> {
   if (colsEnsured) return
@@ -46,7 +44,7 @@ export async function ensureRegistrationIdsColumns(): Promise<void> {
 // a half-filled row or a non-array -> undefined (reject with 400). Omitted -> null (leave as is).
 export function parseCompanions(value: unknown, options?: { allowOmitId?: boolean }): Companion[] | null | undefined {
   if (value == null) return null
-  if (!Array.isArray(value) || value.length > MAX_COMPANIONS) return undefined
+  if (!Array.isArray(value)) return undefined
   const allowOmit = options?.allowOmitId === true
   const list: Companion[] = []
   for (const item of value) {
@@ -73,10 +71,21 @@ export function parseCompanions(value: unknown, options?: { allowOmitId?: boolea
 export async function replaceCompanions(registrationId: string | number, list: Companion[]) {
   await ensureRegistrationIdsColumns()
   await query('DELETE FROM registration_ids WHERE registration_id = $1', [registrationId])
-  for (const c of list) {
+  if (!list.length) return
+  // Batch inserts so large groups (25, 50, 100+ companions) stay fast in one round-trip per chunk.
+  const CHUNK = 500
+  for (let start = 0; start < list.length; start += CHUNK) {
+    const slice = list.slice(start, start + CHUNK)
+    const params: unknown[] = [registrationId]
+    const placeholders = slice.map((c) => {
+      const nameIdx = params.push(c.name)
+      const idIdx = params.push(c.id_no)
+      const bcIdx = params.push(c.card_barcode ?? null)
+      return `($1, $${nameIdx}, $${idIdx}, $${bcIdx})`
+    })
     await query(
-      'INSERT INTO registration_ids (registration_id, name, id_no, card_barcode) VALUES ($1, $2, $3, $4)',
-      [registrationId, c.name, c.id_no, c.card_barcode ?? null]
+      `INSERT INTO registration_ids (registration_id, name, id_no, card_barcode) VALUES ${placeholders.join(', ')}`,
+      params,
     )
   }
 }

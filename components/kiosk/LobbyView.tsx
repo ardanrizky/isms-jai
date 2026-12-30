@@ -18,7 +18,7 @@ import { ChangePasswordModal } from '@/components/change-password-modal'
 import { PhotoVideoRequestsPanel } from '@/components/kiosk/PhotoVideoRequestsPanel'
 import { SpecialAreaRequestsPanel } from '@/components/kiosk/SpecialAreaRequestsPanel'
 import { Pagination } from '@/components/pagination'
-import { CompanionsField, IdStatusBadge, MAX_COMPANIONS, ScheduledGuestsBanner, detectIdType, extractIdNumber, formatIdCardValue, formatVisitDate, idStatusText, toCompanionInputs, validateGuestId, type CompanionInput, type IdType } from '@/components/kiosk/guest-form-fields'
+import { CompanionsField, IdStatusBadge, ScheduledGuestsBanner, detectIdType, extractIdNumber, formatIdCardValue, formatVisitDate, idStatusText, toCompanionInputs, validateGuestId, type CompanionInput, type IdType } from '@/components/kiosk/guest-form-fields'
 import { downloadExcel } from '@/lib/excel-export'
 import { MONTH_LABELS } from '@/lib/period-filter'
 import { CARD_BARCODE_FIELD, SECURITY_CARD_LABEL, formatDateTime, formatTimeParts, holdsSecurityCard, isRepeatScan, markScanned, stationOf, inputClass, labelClass, useKioskAutoRefresh, usePermitCards, type Registration } from '@/components/kiosk/kiosk-shared'
@@ -394,8 +394,7 @@ function QuickCardModal({ cardType, station, initialBarcode = '', onClose, onSav
                 <button
                   type="button"
                   onClick={() => setCompanions([...companions, { name: '', idNo: '', idType: 'ktp', barcode: '' }])}
-                  disabled={companions.length >= MAX_COMPANIONS}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-primary/30 bg-primary/10 px-2.5 py-1 text-xs font-semibold text-primary transition hover:bg-primary hover:text-primary-foreground disabled:opacity-50"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-primary/30 bg-primary/10 px-2.5 py-1 text-xs font-semibold text-primary transition hover:bg-primary hover:text-primary-foreground"
                 >
                   <UserPlus className="size-3.5" />
                   Tambah Orang
@@ -616,6 +615,14 @@ function QuickCardModal({ cardType, station, initialBarcode = '', onClose, onSav
                       </div>
                     </div>
                   ))}
+                  <button
+                    type="button"
+                    onClick={() => setCompanions([...companions, { name: '', idNo: '', idType: 'ktp', barcode: '' }])}
+                    className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-dashed border-primary/40 bg-primary/5 py-2 text-xs font-semibold text-primary transition hover:bg-primary/10"
+                  >
+                    <UserPlus className="size-3.5" />
+                    Tambah Anggota Rombongan (#{companions.length + 2})
+                  </button>
                 </div>
               )}
             </div>
@@ -837,7 +844,7 @@ function DetailPanel({ registration, onClose, onChanged }: { registration: Regis
     }
   }
 
-  const row = (label: string, value: string) => (
+  const row = (label: string, value: React.ReactNode) => (
     <div className="grid grid-cols-[160px_1fr] border-b border-border last:border-0">
       <div className="border-r border-border bg-secondary/40 px-4 py-3 text-sm font-semibold text-foreground">{label}</div>
       <div className="px-4 py-3 text-sm font-medium text-foreground">{value}</div>
@@ -906,7 +913,18 @@ function DetailPanel({ registration, onClose, onChanged }: { registration: Regis
           {row('Tujuan :', registration.purpose)}
           {row('Keterangan :', registration.company_remark)}
           {registration.visit_date && row('Tgl Kunjungan :', formatVisitDate(registration.visit_date))}
-          {(registration.companions?.length ?? 0) > 0 && row('Orang Tambahan :', (registration.companions ?? []).map((c) => `${c.name} (${c.id_no})`).join(', '))}
+          {(registration.companions?.length ?? 0) > 0 && row(
+            `Orang Tambahan (${registration.companions!.length}) :`,
+            <div className="max-h-56 space-y-1 overflow-y-auto pr-1 text-xs">
+              {registration.companions!.map((c, idx) => (
+                <div key={idx} className="flex flex-wrap items-center gap-1.5">
+                  <span className="font-semibold text-foreground">#{idx + 2} {c.name}</span>
+                  <span className="text-muted-foreground">({c.id_no})</span>
+                  {c.card_barcode && <span className="rounded bg-secondary px-1.5 py-0.5 font-mono text-[10px] font-semibold text-primary">{c.card_barcode}</span>}
+                </div>
+              ))}
+            </div>,
+          )}
           {row('Status KTP :', idStatusText(registration))}
           {row('Status :', status.label)}
           {row('Jam Masuk :', formatDateTime(registration.entry_at))}
@@ -1601,19 +1619,21 @@ export function LobbyView({ station = 'lobby' }: { station?: 'lobby' | 'security
                         </div>
                         {(r.companions?.length ?? 0) > 0 && (
                           <div className="mt-1 space-y-0.5">
-                            <span className="block text-[10px] font-normal text-muted-foreground" title={r.companions?.map((c) => `${c.name} (${c.id_no})`).join(', ')}>
-                              + {r.companions?.length} orang: {r.companions?.map((c) => c.name).join(', ')}
+                            <span className="block text-[10px] font-semibold text-muted-foreground" title={r.companions?.map((c) => `${c.name} (${c.id_no})`).join(', ')}>
+                              + {r.companions?.length} orang (total {(r.companions?.length ?? 0) + 1}):
                             </span>
-                            {r.companions?.some((c) => c.card_barcode) && (
-                              <div className="flex flex-wrap gap-1 font-mono text-[9px]">
-                                {r.companions?.filter((c) => c.card_barcode).map((c, idx) => (
-                                  <span key={idx} className="inline-flex items-center gap-0.5 rounded bg-secondary px-1 py-0.5 text-foreground border border-border/70">
-                                    <span>{c.name}:</span>
-                                    <strong className="text-primary">{c.card_barcode}</strong>
-                                  </span>
-                                ))}
-                              </div>
-                            )}
+                            <div className="max-h-36 space-y-0.5 overflow-y-auto border-l border-border/80 pl-1.5 pr-1">
+                              {r.companions?.map((c, idx) => (
+                                <span key={idx} className="flex flex-wrap items-center gap-1 text-[10px] text-muted-foreground">
+                                  <span>&bull; {c.name}</span>
+                                  {c.card_barcode && (
+                                    <span className="inline-flex items-center gap-0.5 rounded border border-border/70 bg-secondary px-1 py-0.5 font-mono text-[9px] text-foreground">
+                                      <strong className="text-primary">{c.card_barcode}</strong>
+                                    </span>
+                                  )}
+                                </span>
+                              ))}
+                            </div>
                           </div>
                         )}
                       </td>
