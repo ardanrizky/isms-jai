@@ -167,6 +167,37 @@ function QuickCardModal({ cardType, station, initialBarcode = '', onClose, onSav
     setPicJai((v) => v || companyInfo.picJai)
   }, [companyInfo, isAffiliate])
 
+  // Sinkronkan NIK saat nama persis cocok dengan histori, termasuk setelah
+  // pencarian debounce selesai (mis. nama diganti dari tamu lain).
+  useEffect(() => {
+    if (isAffiliate) return
+    const match = history.find((h) => h.full_name.toLowerCase() === fullName.trim().toLowerCase())
+    const raw = match?.id_card?.trim()
+    if (!raw || raw === '-') return
+    const idType = detectIdType(raw)
+    const idNo = extractIdNumber(raw)
+    setMainIdType((prev) => (prev === idType ? prev : idType))
+    setMainIdNo((prev) => (prev === idNo ? prev : idNo))
+  }, [history, fullName, isAffiliate])
+
+  useEffect(() => {
+    if (!companionQuery || companionSuggestions.length === 0) return
+    setCompanions((prev) => {
+      let changed = false
+      const next = prev.map((c) => {
+        const match = companionSuggestions.find((s) => s.name.toLowerCase() === c.name.trim().toLowerCase())
+        const raw = match?.id_no?.trim()
+        if (!raw || raw === '-') return c
+        const idType = detectIdType(raw)
+        const idNo = extractIdNumber(raw)
+        if (c.idNo === idNo && c.idType === idType) return c
+        changed = true
+        return { ...c, idNo, idType }
+      })
+      return changed ? next : prev
+    })
+  }, [companionSuggestions, companionQuery])
+
   const allCompanies = Array.from(new Set([...savedCompanies, ...history.map((h) => h.company_remark)])).filter(Boolean)
   const companionDatalist = companionQuery
     ? companionSuggestions
@@ -179,9 +210,9 @@ function QuickCardModal({ cardType, station, initialBarcode = '', onClose, onSav
   function onNameChange(value: string) {
     setFullName(value)
     setNameQuery(value)
-    const match = history.find((h) => h.full_name.toLowerCase() === value.toLowerCase())
+    const match = history.find((h) => h.full_name.toLowerCase() === value.trim().toLowerCase())
     if (match) {
-      if (!mainIdNo && !isAffiliate) {
+      if (!isAffiliate) {
         setMainIdType(detectIdType(match.id_card))
         setMainIdNo(extractIdNumber(match.id_card))
       }
@@ -239,7 +270,7 @@ function QuickCardModal({ cardType, station, initialBarcode = '', onClose, onSav
     setCompanions((prev) =>
       prev.map((c, i) => {
         if (i !== index) return c
-        if (match && !c.idNo.trim()) {
+        if (match) {
           return {
             ...c,
             name: value,

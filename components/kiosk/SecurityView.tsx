@@ -114,6 +114,37 @@ function RegisterModal({ cardType: initialCardType = 'visitor', editing, onClose
     setPicJai((v) => v || companyInfo.picJai)
   }, [companyInfo, editing])
 
+  // Sinkronkan NIK saat nama persis cocok dengan histori, termasuk setelah
+  // pencarian debounce selesai (mis. nama diganti dari tamu lain).
+  useEffect(() => {
+    if (editing) return
+    const match = history.find((h) => h.full_name.toLowerCase() === fullName.trim().toLowerCase())
+    const raw = match?.id_card?.trim()
+    if (!raw || raw === '-') return
+    const idType = detectIdType(raw)
+    const idNo = extractIdNumber(raw)
+    setMainIdType((prev) => (prev === idType ? prev : idType))
+    setMainIdNo((prev) => (prev === idNo ? prev : idNo))
+  }, [history, fullName, editing])
+
+  useEffect(() => {
+    if (editing || !companionQuery || companionSuggestions.length === 0) return
+    setCompanions((prev) => {
+      let changed = false
+      const next = prev.map((c) => {
+        const match = companionSuggestions.find((s) => s.name.toLowerCase() === c.name.trim().toLowerCase())
+        const raw = match?.id_no?.trim()
+        if (!raw || raw === '-') return c
+        const idType = detectIdType(raw)
+        const idNo = extractIdNumber(raw)
+        if (c.idNo === idNo && c.idType === idType) return c
+        changed = true
+        return { ...c, idNo, idType }
+      })
+      return changed ? next : prev
+    })
+  }, [companionSuggestions, companionQuery, editing])
+
   const allCompanies = useMemo(() => {
     return Array.from(new Set([...savedCompanies, ...history.map((h) => h.company_remark)])).filter(Boolean)
   }, [savedCompanies, history])
@@ -126,12 +157,10 @@ function RegisterModal({ cardType: initialCardType = 'visitor', editing, onClose
   function onNameChange(value: string) {
     setFullName(value)
     setLookup(value)
-    const match = history.find((h) => h.full_name.toLowerCase() === value.toLowerCase())
+    const match = history.find((h) => h.full_name.toLowerCase() === value.trim().toLowerCase())
     if (match && !editing) {
-      if (!mainIdNo) {
-        setMainIdType(detectIdType(match.id_card))
-        setMainIdNo(extractIdNumber(match.id_card))
-      }
+      setMainIdType(detectIdType(match.id_card))
+      setMainIdNo(extractIdNumber(match.id_card))
       setCompanyRemark((v) => v || match.company_remark)
       setPicJai((v) => v || match.pic_jai)
     }
@@ -189,7 +218,7 @@ function RegisterModal({ cardType: initialCardType = 'visitor', editing, onClose
     setCompanions((prev) =>
       prev.map((c, i) => {
         if (i !== index) return c
-        if (match && !c.idNo.trim()) {
+        if (match) {
           return {
             ...c,
             name: value,
