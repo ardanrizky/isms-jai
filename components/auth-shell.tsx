@@ -24,6 +24,7 @@ import {
 } from 'lucide-react'
 import { useAuth, type AdminUser } from '@/context/AuthContext'
 import { API_BASE_PATH } from '@/lib/config'
+import type { LoginAccountType } from '@/lib/login-scope'
 import { welcomeAdmin, WELCOME_COVERED_MS } from '@/components/admin-welcome'
 import { SignalGrid } from '@/components/backgrounds'
 
@@ -407,7 +408,8 @@ export function AuthSplitLogin({
   const [submitting, setSubmitting] = useState(false)
   const [success, setSuccess] = useState(false)
   const [departments, setDepartments] = useState<DepartmentsResponse['departments']>([])
-  const [departmentId, setDepartmentId] = useState('pusat')
+  const [accountType, setAccountType] = useState<LoginAccountType>('section')
+  const [departmentId, setDepartmentId] = useState('')
   const [sectionId, setSectionId] = useState('')
   const timer = useRef<number | null>(null)
 
@@ -425,15 +427,21 @@ export function AuthSplitLogin({
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault()
     setError(null)
-    if (departmentId !== 'pusat' && !sectionId) {
-      setError('Pilih section terlebih dahulu.')
+    if (accountType === 'section' && (!departmentId || !sectionId)) {
+      setError(departmentId ? 'Pilih section terlebih dahulu.' : 'Pilih departemen terlebih dahulu.')
       return
     }
     setSubmitting(true)
-    const result = await login(username, password, {
-      departmentId: departmentId === 'pusat' ? null : Number(departmentId),
-      sectionId: departmentId === 'pusat' ? null : Number(sectionId),
-    })
+    const isSection = accountType === 'section'
+    const result = await login(
+      username,
+      password,
+      {
+        departmentId: isSection ? Number(departmentId) : null,
+        sectionId: isSection ? Number(sectionId) : null,
+      },
+      accountType
+    )
     setSubmitting(false)
     if (result.success) {
       setSuccess(true)
@@ -489,47 +497,70 @@ export function AuthSplitLogin({
                 </p>
 
                 <form onSubmit={handleSubmit} className="mt-6 flex flex-col gap-4">
-                  {/* Departemen + Section */}
-                  <div className="grid grid-cols-2 gap-2.5">
-                    <div className="space-y-1.5 text-left">
-                      <label htmlFor={kiosk ? 'klf-department' : 'lm-department'} className="block text-xs font-bold text-foreground">
-                        Departemen
-                      </label>
-                      <CustomSelect
-                        id={kiosk ? 'klf-department' : 'lm-department'}
-                        value={departmentId}
-                        onChange={(next) => {
-                          setDepartmentId(next)
-                          setSectionId('')
-                          setError(null)
-                        }}
-                        options={[
-                          { value: 'pusat', label: 'Pusat / Non-Departemen', shortLabel: 'Pusat' },
-                          ...departments.map((department) => ({ value: String(department.id), label: department.name })),
-                        ]}
-                      />
-                    </div>
-                    <div className="space-y-1.5 text-left">
-                      <label htmlFor={kiosk ? 'klf-section' : 'lm-section'} className="block text-xs font-bold text-foreground">
-                        Section
-                      </label>
-                      <CustomSelect
-                        id={kiosk ? 'klf-section' : 'lm-section'}
-                        value={sectionId}
-                        onChange={setSectionId}
-                        disabled={departmentId === 'pusat'}
-                        align="right"
-                        options={
-                          departmentId === 'pusat'
-                            ? [{ value: '', label: '-' }]
-                            : [
-                                { value: '', label: 'Pilih section' },
-                                ...(selectedDepartment?.sections ?? []).map((section) => ({ value: String(section.id), label: section.name })),
-                              ]
-                        }
-                      />
-                    </div>
+                  {/* Jenis Akun */}
+                  <div className="space-y-1.5 text-left">
+                    <label htmlFor={kiosk ? 'klf-account-type' : 'lm-account-type'} className="block text-xs font-bold text-foreground">
+                      Jenis Akun
+                    </label>
+                    <CustomSelect
+                      id={kiosk ? 'klf-account-type' : 'lm-account-type'}
+                      value={accountType}
+                      onChange={(next) => {
+                        setAccountType(next as LoginAccountType)
+                        setError(null)
+                      }}
+                      options={[
+                        { value: 'section', label: 'Departemen / Section' },
+                        { value: 'admin_isms', label: 'Admin ISMS' },
+                        { value: 'admin_security', label: 'Admin Security' },
+                        { value: 'admin_it', label: 'Admin IT' },
+                        { value: 'approver', label: 'Approver' },
+                      ]}
+                    />
                   </div>
+
+                  {accountType === 'section' && (
+                    <div className="grid grid-cols-2 gap-2.5">
+                      <div className="space-y-1.5 text-left">
+                        <label htmlFor={kiosk ? 'klf-department' : 'lm-department'} className="block text-xs font-bold text-foreground">
+                          Departemen
+                        </label>
+                        <CustomSelect
+                          id={kiosk ? 'klf-department' : 'lm-department'}
+                          value={departmentId}
+                          onChange={(next) => {
+                            setDepartmentId(next)
+                            setSectionId('')
+                            setError(null)
+                          }}
+                          options={[
+                            { value: '', label: 'Pilih departemen' },
+                            ...departments.map((department) => ({ value: String(department.id), label: department.name })),
+                          ]}
+                        />
+                      </div>
+                      <div className="space-y-1.5 text-left">
+                        <label htmlFor={kiosk ? 'klf-section' : 'lm-section'} className="block text-xs font-bold text-foreground">
+                          Section
+                        </label>
+                        <CustomSelect
+                          id={kiosk ? 'klf-section' : 'lm-section'}
+                          value={sectionId}
+                          onChange={setSectionId}
+                          disabled={!departmentId}
+                          align="right"
+                          options={
+                            !departmentId
+                              ? [{ value: '', label: 'Pilih departemen dulu' }]
+                              : [
+                                  { value: '', label: 'Pilih section' },
+                                  ...(selectedDepartment?.sections ?? []).map((section) => ({ value: String(section.id), label: section.name })),
+                                ]
+                          }
+                        />
+                      </div>
+                    </div>
+                  )}
 
                   {/* Username Boxed Input */}
                   <div className="space-y-1.5 text-left">

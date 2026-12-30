@@ -12,7 +12,7 @@ import {
 } from 'react'
 import { useRouter } from 'next/navigation'
 import { API_BASE_PATH } from '@/lib/config'
-import type { LoginScope } from '@/lib/login-scope'
+import type { LoginAccountType, LoginScope } from '@/lib/login-scope'
 
 // 'approver': only "Persetujuan Saya" — never an admin (see sessionUser below).
 export type AdminRole = 'ism_admin' | 'lobby' | 'security' | 'approver' | 'it'
@@ -37,7 +37,7 @@ type AuthContextValue = {
   /** Whoever is logged in, an Approver account included ("Persetujuan Saya", the navbar's logout). */
   sessionUser: AdminUser | null
   isLoading: boolean
-  login: (username: string, password: string, scope: LoginScope) => Promise<LoginResult>
+  login: (username: string, password: string, scope: LoginScope, accountType?: LoginAccountType) => Promise<LoginResult>
   logout: () => Promise<void>
   checkAuth: () => Promise<void>
 }
@@ -77,7 +77,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => clearInterval(interval)
   }, [sessionUser, checkAuth])
 
-  const login = useCallback(async (username: string, password: string, scope: LoginScope): Promise<LoginResult> => {
+  const login = useCallback(async (username: string, password: string, scope: LoginScope, accountType?: LoginAccountType): Promise<LoginResult> => {
     try {
       const res = await fetch(`${API_BASE_PATH}/api/auth/login`, {
         method: 'POST',
@@ -87,6 +87,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           password,
           departmentId: scope.departmentId,
           sectionId: scope.sectionId,
+          accountType,
         }),
       })
       const data = await res.json()

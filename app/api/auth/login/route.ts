@@ -5,7 +5,7 @@ import jwt, { type SignOptions } from 'jsonwebtoken'
 import { query } from '@/lib/db'
 import { getJwtSecret, isHttpsRequest } from '@/lib/auth'
 import { isLoginLocked, recordLoginFailure, recordLoginSuccess } from '@/lib/rate-limit'
-import { parseLoginScope, scopeMatches } from '@/lib/login-scope'
+import { accountTypeMatches, parseLoginAccountType, parseLoginScope, scopeMatches } from '@/lib/login-scope'
 
 const COOKIE_NAME = process.env.AUTH_COOKIE_NAME ?? 'isms_admin_session'
 const JWT_EXPIRES_IN = process.env.JWT_EXPIRES_IN ?? '8h'
@@ -23,7 +23,7 @@ type AdminRow = {
 
 export async function POST(request: NextRequest) {
   try {
-    const { username, password, departmentId, sectionId } = await request.json()
+    const { username, password, departmentId, sectionId, accountType: rawAccountType } = await request.json()
 
     if (typeof username !== 'string' || typeof password !== 'string' || !username.trim() || !password) {
       return NextResponse.json({ message: 'Username/Email dan password wajib diisi.' }, { status: 400 })
@@ -32,6 +32,17 @@ export async function POST(request: NextRequest) {
     const scope = parseLoginScope(departmentId, sectionId)
     if (!scope) {
       return NextResponse.json({ message: 'Pilih departemen dan section yang valid.' }, { status: 400 })
+    }
+    const hasAccountType = rawAccountType !== undefined && rawAccountType !== null && rawAccountType !== ''
+    const accountType = hasAccountType ? parseLoginAccountType(rawAccountType) : null
+    if (hasAccountType && !accountType) {
+      return NextResponse.json({ message: 'Jenis akun tidak valid.' }, { status: 400 })
+    }
+    if (accountType === 'section' && scope.departmentId === null) {
+      return NextResponse.json({ message: 'Pilih departemen dan section yang valid.' }, { status: 400 })
+    }
+    if (accountType && accountType !== 'section' && scope.departmentId !== null) {
+      return NextResponse.json({ message: 'Akun ini tidak memakai departemen dan section.' }, { status: 400 })
     }
 
     const cleanIdentifier = username.trim()
@@ -70,9 +81,9 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    if (!scopeMatches(admin, scope)) {
+    if (!scopeMatches(admin, scope) || (accountType && !accountTypeMatches(admin.role, accountType))) {
       recordLoginFailure(rateLimitKey)
-      return NextResponse.json({ message: 'Username, password, atau pilihan departemen/section tidak sesuai.' }, { status: 401 })
+      return NextResponse.json({ message: 'Username, password, atau pilihan jenis akun tidak sesuai.' }, { status: 401 })
     }
 
     recordLoginSuccess(rateLimitKey)

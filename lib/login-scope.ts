@@ -4,6 +4,21 @@
 
 export type LoginScope = { departmentId: number | null; sectionId: number | null }
 export type AccountScope = { department_id: number | null; section_id: number | null }
+export type LoginAccountType = 'admin_isms' | 'admin_security' | 'section' | 'admin_it' | 'approver'
+
+export function parseLoginAccountType(value: unknown): LoginAccountType | null {
+  return value === 'admin_isms' || value === 'admin_security' || value === 'section' || value === 'admin_it' || value === 'approver'
+    ? value
+    : null
+}
+
+export function accountTypeMatches(role: string, accountType: LoginAccountType): boolean {
+  if (accountType === 'admin_isms') return role === 'ism_admin'
+  if (accountType === 'admin_security') return role === 'lobby' || role === 'security'
+  if (accountType === 'admin_it') return role === 'it'
+  if (accountType === 'approver') return role === 'approver'
+  return true
+}
 
 function idOrNull(value: unknown): number | null | 'invalid' {
   if (value === null || value === undefined || value === '' || value === 'pusat') return null
