@@ -7,6 +7,7 @@ import { Briefcase, Camera, Check, Download, KeyRound, LogOut, Pencil, ListCheck
 import { useAuth } from '@/context/AuthContext'
 import { API_BASE_PATH } from '@/lib/config'
 import { useEscapeClose } from '@/hooks/useEscapeClose'
+import { useGuestHistory } from '@/components/kiosk/use-guest-history'
 import { ActiveCardsWidget } from '@/components/kiosk/ActiveCardsWidget'
 import { ScanCardBox } from '@/components/kiosk/ScanCardBox'
 import { ReturnCardDialog } from '@/components/kiosk/ReturnCardDialog'
@@ -19,7 +20,7 @@ import { ChangePasswordModal } from '@/components/change-password-modal'
 import { PhotoVideoRequestsPanel } from '@/components/kiosk/PhotoVideoRequestsPanel'
 import { SpecialAreaRequestsPanel } from '@/components/kiosk/SpecialAreaRequestsPanel'
 import { Pagination } from '@/components/pagination'
-import { CompanionsField, IdStatusBadge, ScheduledGuestsBanner, detectIdType, extractIdNumber, formatIdCardValue, formatVisitDate, idStatusText, toCompanionInputs, validateGuestId, type CompanionInput, type IdType } from '@/components/kiosk/guest-form-fields'
+import { CompanionsField, CompanyHistoryAlert, IdStatusBadge, ScheduledGuestsBanner, detectIdType, extractIdNumber, formatIdCardValue, formatVisitDate, historyToCompanionInputs, idStatusText, toCompanionInputs, validateGuestId, type CompanionInput, type IdType } from '@/components/kiosk/guest-form-fields'
 import { downloadExcel } from '@/lib/excel-export'
 import { MONTH_LABELS } from '@/lib/period-filter'
 import { CARD_BARCODE_FIELD, SECURITY_CARD_LABEL, formatDateTime, formatTimeParts, holdsSecurityCard, isRepeatScan, markScanned, stationOf, inputClass, labelClass, useKioskAutoRefresh, usePermitCards, type Registration } from '@/components/kiosk/kiosk-shared'
@@ -107,8 +108,6 @@ function statusOf(r: Registration): { key: string; label: string } {
   return { key: 'visitor', label: 'Kartu Visitor' }
 }
 
-type GuestHistory = { full_name: string; id_card: string; company_remark: string; pic_jai: string; visits: number }
-
 function QuickCardModal({ cardType, station, initialBarcode = '', onClose, onSaved }: { cardType: QuickCardType; station: 'lobby' | 'security'; initialBarcode?: string; onClose: () => void; onSaved: () => void }) {
   const [fullName, setFullName] = useState('')
   const [mainIdType, setMainIdType] = useState<IdType>('ktp')
@@ -121,49 +120,99 @@ function QuickCardModal({ cardType, station, initialBarcode = '', onClose, onSav
   const [barcode, setBarcode] = useState(initialBarcode)
   const [error, setError] = useState<string | null>(null)
   const [submitting, setSubmitting] = useState(false)
-  const [history, setHistory] = useState<GuestHistory[]>([])
-  const [savedCompanies, setSavedCompanies] = useState<string[]>([])
-
-  useEffect(() => {
-    fetch(`${API_BASE_PATH}/api/vendor-registrations/history?q=`, { credentials: 'include' })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (data?.companies && Array.isArray(data.companies)) {
-          setSavedCompanies(data.companies)
-        }
-      })
-      .catch(() => {})
-  }, [])
-
-  useEffect(() => {
-    if (fullName.trim().length < 2) return
-    const ctrl = new AbortController()
-    const timer = setTimeout(() => {
-      fetch(`${API_BASE_PATH}/api/vendor-registrations/history?q=${encodeURIComponent(fullName.trim())}`, { credentials: 'include', signal: ctrl.signal })
-        .then((res) => (res.ok ? res.json() : { history: [] }))
-        .then((data) => {
-          setHistory(data.history ?? [])
-          if (data?.companies && Array.isArray(data.companies)) {
-            setSavedCompanies((prev) => Array.from(new Set([...prev, ...data.companies])))
-          }
-        })
-        .catch(() => {})
-    }, 250)
-    return () => { clearTimeout(timer); ctrl.abort() }
-  }, [fullName])
-
-  const allCompanies = Array.from(new Set([...savedCompanies, ...history.map((h) => h.company_remark)])).filter(Boolean)
-  const label = QUICK_CARD_LABEL[cardType]
-  // At the Lobby each kind of card has its own numbers (lib/card-ranges.ts).
-  const cardProblem = station === 'lobby' && barcode.trim() ? lobbyCardProblem(barcode, cardType as LobbyCardKind) : null
+  const [nameQuery, setNameQuery] = useState('')
+  const [companionQuery, setCompanionQuery] = useState<string | null>(null)
+  const { history, companions: companionSuggestions, companies: savedCompanies, companyInfo, setCompanyInfo, search, searchCompanies, searchCompanions, lookupCompany } = useGuestHistory()
+  const dismissedCompanyRef = useRef<string | null>(null)
   // Affiliate guests are registered without an identity card or PIC JAI.
   const isAffiliate = cardType === 'affiliate'
 
+  useEffect(() => {
+    if (nameQuery.trim().length < 1) {
+      void search('')
+      return
+    }
+    const ctrl = new AbortController()
+    const timer = setTimeout(() => { void search(nameQuery, ctrl.signal) }, 250)
+    return () => { clearTimeout(timer); ctrl.abort() }
+  }, [nameQuery, search])
+
+  useEffect(() => {
+    if (!companionQuery || companionQuery.trim().length < 1) {
+      void searchCompanions('')
+      return
+    }
+    const ctrl = new AbortController()
+    const timer = setTimeout(() => { void searchCompanions(companionQuery, ctrl.signal) }, 250)
+    return () => { clearTimeout(timer); ctrl.abort() }
+  }, [companionQuery, searchCompanions])
+
+  useEffect(() => {
+    const term = companyRemark.trim()
+    if (term.length < 2 || dismissedCompanyRef.current === term.toLowerCase()) {
+      setCompanyInfo(null)
+      return
+    }
+    const ctrl = new AbortController()
+    setCompanyInfo(null)
+    const timer = setTimeout(() => {
+      void lookupCompany(term, ctrl.signal)
+      void searchCompanies(term, ctrl.signal)
+    }, 300)
+    return () => { clearTimeout(timer); ctrl.abort() }
+  }, [companyRemark, lookupCompany, searchCompanies, setCompanyInfo])
+
+  useEffect(() => {
+    if (!companyInfo?.picJai || companyInfo.picJai === '-' || isAffiliate) return
+    setPicJai((v) => v || companyInfo.picJai)
+  }, [companyInfo, isAffiliate])
+
+  // Sinkronkan NIK saat nama persis cocok dengan histori, termasuk setelah
+  // pencarian debounce selesai (mis. nama diganti dari tamu lain).
+  useEffect(() => {
+    if (isAffiliate) return
+    const match = history.find((h) => h.full_name.toLowerCase() === fullName.trim().toLowerCase())
+    const raw = match?.id_card?.trim()
+    if (!raw || raw === '-') return
+    const idType = detectIdType(raw)
+    const idNo = extractIdNumber(raw)
+    setMainIdType((prev) => (prev === idType ? prev : idType))
+    setMainIdNo((prev) => (prev === idNo ? prev : idNo))
+  }, [history, fullName, isAffiliate])
+
+  useEffect(() => {
+    if (!companionQuery || companionSuggestions.length === 0) return
+    setCompanions((prev) => {
+      let changed = false
+      const next = prev.map((c) => {
+        const match = companionSuggestions.find((s) => s.name.toLowerCase() === c.name.trim().toLowerCase())
+        const raw = match?.id_no?.trim()
+        if (!raw || raw === '-') return c
+        const idType = detectIdType(raw)
+        const idNo = extractIdNumber(raw)
+        if (c.idNo === idNo && c.idType === idType) return c
+        changed = true
+        return { ...c, idNo, idType }
+      })
+      return changed ? next : prev
+    })
+  }, [companionSuggestions, companionQuery])
+
+  const allCompanies = Array.from(new Set([...savedCompanies, ...history.map((h) => h.company_remark)])).filter(Boolean)
+  const companionDatalist = companionQuery
+    ? companionSuggestions
+    : (companyInfo?.companions ?? []).map((c) => ({ name: c.name, id_no: c.id_no, company_remark: companyInfo?.name ?? '', visits: companyInfo?.visits ?? 0 }))
+  const showCompanyAlert = Boolean(companyInfo) && dismissedCompanyRef.current !== companyInfo?.name.toLowerCase()
+  const label = QUICK_CARD_LABEL[cardType]
+  // At the Lobby each kind of card has its own numbers (lib/card-ranges.ts).
+  const cardProblem = station === 'lobby' && barcode.trim() ? lobbyCardProblem(barcode, cardType as LobbyCardKind) : null
+
   function onNameChange(value: string) {
     setFullName(value)
-    const match = history.find((h) => h.full_name.toLowerCase() === value.toLowerCase())
+    setNameQuery(value)
+    const match = history.find((h) => h.full_name.toLowerCase() === value.trim().toLowerCase())
     if (match) {
-      if (!mainIdNo && !isAffiliate) {
+      if (!isAffiliate) {
         setMainIdType(detectIdType(match.id_card))
         setMainIdNo(extractIdNumber(match.id_card))
       }
@@ -213,6 +262,49 @@ function QuickCardModal({ cardType, station, initialBarcode = '', onClose, onSav
         return { ...c, idType: type, idNo: cleaned }
       })
     )
+  }
+
+  function handleCompanionNameChange(index: number, value: string) {
+    setCompanionQuery(value)
+    const match = companionDatalist.find((c) => c.name.toLowerCase() === value.toLowerCase())
+    setCompanions((prev) =>
+      prev.map((c, i) => {
+        if (i !== index) return c
+        if (match) {
+          return {
+            ...c,
+            name: value,
+            idNo: extractIdNumber(match.id_no),
+            idType: detectIdType(match.id_no),
+          }
+        }
+        return { ...c, name: value }
+      })
+    )
+  }
+
+  function applyCompanyCompanions() {
+    if (!companyInfo?.hasCompanions) return
+    const hasExisting = companions.some((c) => c.name.trim() || c.idNo.trim())
+    if (hasExisting && !window.confirm('Ganti isi rombongan saat ini dengan rombongan dari histori?')) return
+    if (!fullName.trim() && companyInfo.mainGuest) setFullName(companyInfo.mainGuest.full_name)
+    if (!isAffiliate && !mainIdNo.trim() && companyInfo.mainGuest?.id_card && companyInfo.mainGuest.id_card !== '-') {
+      setMainIdType(detectIdType(companyInfo.mainGuest.id_card))
+      setMainIdNo(extractIdNumber(companyInfo.mainGuest.id_card))
+    }
+    setCompanions(historyToCompanionInputs(companyInfo.companions))
+    dismissedCompanyRef.current = companyInfo.name.toLowerCase()
+    setCompanyInfo(null)
+  }
+
+  function dismissCompanyHistory() {
+    if (!companyInfo) return
+    dismissedCompanyRef.current = companyInfo.name.toLowerCase()
+    setCompanyInfo(null)
+  }
+
+  function onCompanyChange(value: string) {
+    setCompanyRemark(value)
   }
 
   useEscapeClose(true, onClose)
@@ -501,17 +593,19 @@ function QuickCardModal({ cardType, station, initialBarcode = '', onClose, onSav
                           <span className="text-[11px] font-semibold text-muted-foreground block mb-1">Nama Lengkap</span>
                           <input
                             value={c.name}
-                            onChange={(e) =>
-                              setCompanions(
-                                companions.map((comp, idx) =>
-                                  idx === i ? { ...comp, name: e.target.value } : comp
-                                )
-                              )
-                            }
+                            list={`lobby-history-companions-${i}`}
+                            onChange={(e) => handleCompanionNameChange(i, e.target.value)}
                             placeholder={`Nama anggota #${i + 2}...`}
                             required
                             className={inputClass}
                           />
+                          <datalist id={`lobby-history-companions-${i}`}>
+                            {companionDatalist.map((s) => (
+                              <option key={`${s.name}|${s.id_no}`} value={s.name}>
+                                {s.company_remark} - {s.visits}x kunjungan
+                              </option>
+                            ))}
+                          </datalist>
                         </label>
 
                         {!isAffiliate && (
@@ -620,7 +714,7 @@ function QuickCardModal({ cardType, station, initialBarcode = '', onClose, onSav
                   <span className={labelClass}>Nama Perusahaan / Instansi</span>
                   <input
                     value={companyRemark}
-                    onChange={(e) => setCompanyRemark(e.target.value)}
+                    onChange={(e) => onCompanyChange(e.target.value)}
                     list="lobby-history-companies"
                     autoComplete="off"
                     required
@@ -634,6 +728,14 @@ function QuickCardModal({ cardType, station, initialBarcode = '', onClose, onSav
                   </datalist>
                   <p className="mt-1 text-[11px] text-muted-foreground">Perusahaan otomatis tersimpan dan disarankan untuk kunjungan berikutnya.</p>
                 </label>
+
+                {showCompanyAlert && companyInfo && (
+                  <CompanyHistoryAlert
+                    company={companyInfo}
+                    onUseOld={applyCompanyCompanions}
+                    onDismiss={dismissCompanyHistory}
+                  />
+                )}
 
                 {/* PIC JAI yang Ditemui (kecuali Affiliate) */}
                 {!isAffiliate && (
