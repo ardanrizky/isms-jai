@@ -9,14 +9,16 @@ import { X } from 'lucide-react'
 import { useEscapeClose } from '@/hooks/useEscapeClose'
 import { useRouter } from 'next/navigation'
 import { AuthSplitLogin } from '@/components/auth-shell'
+import type { AdminUser } from '@/context/AuthContext'
+import { homePathForRole } from '@/lib/role-home'
 
 export function LoginModal({ open, onClose }: { open: boolean; onClose: () => void }) {
   const [mounted, setMounted] = useState(false)
   const usernameRef = useRef<HTMLInputElement>(null)
   const router = useRouter()
-  const finish = () => {
+  const finish = (user: AdminUser) => {
     onClose()
-    router.push('/')
+    router.push(homePathForRole(user.role))
   }
   // An Approver account has one page: take it there after signing in. (Read
   // through a ref — the login screen calls this from a timer it set before
