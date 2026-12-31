@@ -6,15 +6,19 @@ import Link from 'next/link'
 import { Home } from 'lucide-react'
 import { AuthSplitLogin } from '@/components/auth-shell'
 import type { AdminUser } from '@/context/AuthContext'
+import { canRoleOpenPath, homePathForRole } from '@/lib/role-home'
 
 function LoginContent() {
   const router = useRouter()
   const searchParams = useSearchParams()
   const usernameRef = useRef<HTMLInputElement>(null)
 
-  const handleSuccess = (_user: AdminUser) => {
+  const handleSuccess = (user: AdminUser) => {
     const next = searchParams.get('next')
-    router.push(next?.startsWith('/') && !next.startsWith('//') ? next : '/')
+    const target = user.role === 'section'
+      ? '/'
+      : next && canRoleOpenPath(user.role, next) ? next : homePathForRole(user.role)
+    router.push(target)
   }
 
   return (
