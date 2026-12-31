@@ -113,6 +113,7 @@ function QuickCardModal({ cardType, station, initialBarcode = '', onClose, onSav
   const [picJai, setPicJai] = useState('')
   const [purpose, setPurpose] = useState('')
   const [companyRemark, setCompanyRemark] = useState('')
+  const [vehiclePlate, setVehiclePlate] = useState('')
   const [visitDate, setVisitDate] = useState(() => todayVisitDate())
   const [companions, setCompanions] = useState<Array<{ name: string; idNo: string; idType: IdType; barcode?: string }>>([])
   const [barcode, setBarcode] = useState(initialBarcode)
@@ -428,6 +429,7 @@ function QuickCardModal({ cardType, station, initialBarcode = '', onClose, onSav
         picJai: isAffiliate ? '-' : picJai.trim(),
         purpose: purpose.trim(),
         companyRemark: companyRemark.trim(),
+        vehiclePlate: vehiclePlate.trim() || null,
         visitDate,
         companions: formattedCompanions,
         cardType,
@@ -800,6 +802,21 @@ function QuickCardModal({ cardType, station, initialBarcode = '', onClose, onSav
                   </div>
                 </label>
 
+                {/* Nomor Polisi Kendaraan (Opsional — semua kategori tamu) */}
+                <label className="block">
+                  <span className={labelClass}>Nomor Polisi Kendaraan (Opsional)</span>
+                  <div className="group relative">
+                    <input
+                      value={vehiclePlate}
+                      onChange={(e) => setVehiclePlate(e.target.value.toUpperCase())}
+                      maxLength={32}
+                      placeholder="Nomor polisi kendaraan (opsional)"
+                      className={`${inputClass} ${vehiclePlate ? 'pr-9' : ''}`}
+                    />
+                    {vehiclePlate && <ClearFieldButton onClear={() => setVehiclePlate('')} label="Hapus nomor polisi kendaraan" />}
+                  </div>
+                </label>
+
                 {/* 5. Tanggal Kunjungan */}
                 <label className="block">
                   <span className={labelClass}>Tanggal Kunjungan</span>
@@ -882,6 +899,7 @@ function DetailPanel({ registration, onClose, onChanged }: { registration: Regis
   const [editPicJai, setEditPicJai] = useState(registration.pic_jai)
   const [editPurpose, setEditPurpose] = useState(registration.purpose)
   const [editCompanyRemark, setEditCompanyRemark] = useState(registration.company_remark)
+  const [editVehiclePlate, setEditVehiclePlate] = useState(registration.vehicle_plate ?? '')
   const [editVisitDate, setEditVisitDate] = useState(registration.visit_date ?? '')
   const [editCompanions, setEditCompanions] = useState<CompanionInput[]>(toCompanionInputs(registration))
   const { adminUser } = useAuth()
@@ -936,6 +954,7 @@ function DetailPanel({ registration, onClose, onChanged }: { registration: Regis
     setEditPicJai(registration.pic_jai)
     setEditPurpose(registration.purpose)
     setEditCompanyRemark(registration.company_remark)
+    setEditVehiclePlate(registration.vehicle_plate ?? '')
     setEditVisitDate(registration.visit_date ?? '')
     setEditCompanions(toCompanionInputs(registration))
     setEditError(null)
@@ -961,6 +980,7 @@ function DetailPanel({ registration, onClose, onChanged }: { registration: Regis
           picJai: editPicJai.trim(),
           purpose: editPurpose.trim(),
           companyRemark: editCompanyRemark.trim(),
+          vehiclePlate: editVehiclePlate.trim() || null,
           visitDate: editVisitDate,
           companions: editCompanions,
         }),
@@ -1046,6 +1066,10 @@ function DetailPanel({ registration, onClose, onChanged }: { registration: Regis
             <input value={editCompanyRemark} onChange={(e) => setEditCompanyRemark(e.target.value)} className={inputClass} />
           </label>
           <label>
+            <span className={labelClass}>Nomor Polisi Kendaraan (Opsional)</span>
+            <input value={editVehiclePlate} onChange={(e) => setEditVehiclePlate(e.target.value.toUpperCase())} maxLength={32} placeholder="Nomor polisi kendaraan (opsional)" className={inputClass} />
+          </label>
+          <label>
             <span className={labelClass}>Tanggal Kunjungan</span>
             <VisitDateField value={editVisitDate} onChange={setEditVisitDate} />
           </label>
@@ -1066,6 +1090,7 @@ function DetailPanel({ registration, onClose, onChanged }: { registration: Regis
           {registration.department_id && row('Asal Section :', `${registration.department_name ?? ''}${registration.section_name ? ` / ${registration.section_name}` : ''}`)}
           {registration.guest_type && row('Tipe Tamu :', registration.guest_type[0].toUpperCase() + registration.guest_type.slice(1))}
           {row('Keterangan :', registration.company_remark)}
+          {row('No. Polisi :', registration.vehicle_plate ? <span className="font-mono font-semibold">{registration.vehicle_plate}</span> : '-')}
           {registration.visit_date && row('Tgl Kunjungan :', formatVisitDate(registration.visit_date))}
           {(registration.companions?.length ?? 0) > 0 && row(
             `Orang Tambahan (${registration.companions!.length}) :`,

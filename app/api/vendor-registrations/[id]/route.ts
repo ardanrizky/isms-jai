@@ -6,6 +6,7 @@ import { COMPANIONS_SQL, parseCompanions, replaceCompanions, type Companion } fr
 import { logActivity } from '@/lib/activity-log'
 import { lobbyCardProblem, normalizeCardNo } from '@/lib/card-ranges'
 import { buildRegistrationScanEntry } from '@/lib/kiosk-scan-history'
+import { normalizeVehiclePlate } from '@/lib/vehicle-plate'
 
 type EntryPath = 'security' | 'lobby_affiliate'
 type Stage = 'pending_approval' | 'active' | 'closed'
@@ -45,6 +46,7 @@ type VendorRegistrationRow = {
   id_verified_at: string | null
   id_verified_by: string | null
   id_returned_at: string | null
+  vehicle_plate: string | null
   companions: Companion[]
 }
 
@@ -54,7 +56,7 @@ const SELECT_COLUMNS = `id, full_name, id_card, pic_jai, purpose, company_remark
   special_area_card_barcode, photography_card_barcode, supplier_card_barcode,
   security_card_type, security_card_barcode, at_work_area, closed_note,
   to_char(visit_date, 'YYYY-MM-DD') AS visit_date,
-  id_verified_at, id_verified_by, id_returned_at, ${COMPANIONS_SQL}`
+  id_verified_at, id_verified_by, id_returned_at, vehicle_plate, ${COMPANIONS_SQL}`
 
 const ACTIONS: Action[] = ['approve', 'swapToWorkArea', 'returnWorkArea', 'close', 'returnDirect', 'editDetails', 'forceClose', 'verifyId', 'returnId']
 function isAction(value: unknown): value is Action {
@@ -129,7 +131,7 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
   try {
     const body = await request.json() as {
       action?: string; barcode?: string; cardType?: string; securityCardType?: string; securityCardBarcode?: string
-      fullName?: string; idCard?: string; picJai?: string; purpose?: string; companyRemark?: string; reason?: string; visitDate?: string; companions?: unknown
+      fullName?: string; idCard?: string; picJai?: string; purpose?: string; companyRemark?: string; reason?: string; visitDate?: string; vehiclePlate?: string | null; vehicle_plate?: string | null; companions?: unknown
     }
     if (!isAction(body.action)) return NextResponse.json({ message: 'Aksi tidak valid.' }, { status: 400 })
     const barcode = normalizeCardNo(body.barcode)
@@ -161,13 +163,15 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
         const securityCardBarcode = typeof body.securityCardBarcode === 'string' && body.securityCardBarcode.trim()
           ? body.securityCardBarcode.trim()
           : (typeof body.barcode === 'string' && body.barcode.trim() ? body.barcode.trim() : null)
+        const rawVehiclePlate = body.vehiclePlate !== undefined ? body.vehiclePlate : body.vehicle_plate
+        const vehiclePlate = rawVehiclePlate === undefined ? row.vehicle_plate : normalizeVehiclePlate(rawVehiclePlate)
         const updated = await withTransaction(async () => {
           const result = await query<VendorRegistrationRow>(
             `UPDATE vendor_registrations
              SET full_name = $1, id_card = $2, pic_jai = $3, purpose = $4, company_remark = $5, security_card_type = $7, visit_date = $8,
-                 security_card_barcode = COALESCE($9, security_card_barcode)
+                 security_card_barcode = COALESCE($9, security_card_barcode), vehicle_plate = $10
              WHERE id = $6 RETURNING ${SELECT_COLUMNS}`,
-            [fullName, idCard || '-', picJai || '-', purpose, companyRemark, id, securityCardType, visitDate, securityCardBarcode]
+            [fullName, idCard || '-', picJai || '-', purpose, companyRemark, id, securityCardType, visitDate, securityCardBarcode, vehiclePlate]
           )
           // companions omitted = leave as is
           if (companions) await replaceCompanions(id, companions)

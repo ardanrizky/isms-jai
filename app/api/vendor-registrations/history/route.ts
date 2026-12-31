@@ -103,8 +103,11 @@ export async function GET(request: NextRequest) {
 
     const pattern = likePattern(q)
     const [historyResult, companionsResult] = await Promise.all([
-      query<{ full_name: string; id_card: string; company_remark: string; pic_jai: string; visits: string }>(
-        `SELECT full_name, id_card, company_remark, (array_agg(pic_jai ORDER BY registered_at DESC))[1] AS pic_jai, count(*)::text AS visits
+      query<{ full_name: string; id_card: string; company_remark: string; pic_jai: string; vehicle_plate: string | null; visits: string }>(
+        `SELECT full_name, id_card, company_remark,
+                (array_agg(pic_jai ORDER BY registered_at DESC))[1] AS pic_jai,
+                (array_agg(vehicle_plate ORDER BY registered_at DESC) FILTER (WHERE vehicle_plate IS NOT NULL))[1] AS vehicle_plate,
+                count(*)::text AS visits
          FROM vendor_registrations
          WHERE full_name ILIKE $1
          GROUP BY full_name, id_card, company_remark
