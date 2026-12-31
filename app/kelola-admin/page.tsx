@@ -35,7 +35,7 @@ import { Pagination } from '@/components/pagination'
 import { useEscapeClose } from '@/hooks/useEscapeClose'
 import { copyText as copyToClipboard } from '@/lib/clipboard'
 
-type AdminRole = 'ism_admin' | 'lobby' | 'security' | 'approver' | 'it'
+type AdminRole = 'ism_admin' | 'lobby' | 'security' | 'approver' | 'it' | 'section'
 type AdminRow = { id: number; username: string; email: string | null; role: AdminRole; created_at: string; current_password?: string | null; department_id?: number | null; section_id?: number | null }
 type DepartmentOption = { id: number; name: string; sections: { id: number; name: string }[] }
 type CreatedAccountInfo = {
@@ -61,10 +61,11 @@ type ActivityEntry = {
 
 const ROLE_LABEL: Record<AdminRole, string> = {
   ism_admin: 'Admin ISMS',
-  lobby: 'Lobby',
+  lobby: 'Security',
   security: 'Security',
   approver: 'Approver',
   it: 'IT Admin',
+  section: 'Section',
 }
 const ROLE_TONE: Record<AdminRole, string> = {
   ism_admin: 'bg-primary/10 text-primary',
@@ -72,6 +73,7 @@ const ROLE_TONE: Record<AdminRole, string> = {
   security: 'bg-secondary text-secondary-foreground',
   approver: 'bg-emerald-500/10 text-emerald-700',
   it: 'bg-blue-600/10 text-blue-700',
+  section: 'bg-amber-500/10 text-amber-700',
 }
 const ACTION_LABEL: Record<string, string> = { create: 'Membuat', update: 'Mengubah', delete: 'Menghapus' }
 const ACTION_TONE: Record<string, string> = {
@@ -497,8 +499,8 @@ export default function KelolaAdminPage() {
                 <div>
                   <label className="mb-1 block text-xs text-muted-foreground">Role</label>
                   <select value={createRole} onChange={(e) => setCreateRole(e.target.value as AdminRole)} className={inputClass}>
-                    <option value="lobby">Lobby</option>
                     <option value="security">Security</option>
+                    <option value="section">Section (Departemen / Section)</option>
                     <option value="ism_admin">Admin ISMS</option>
                     <option value="it">IT Admin (ISMS-F-03)</option>
                     <option value="approver">Approver (Persetujuan Saya)</option>
@@ -693,8 +695,8 @@ export default function KelolaAdminPage() {
                               <div>
                                 <label className="mb-1 block text-xs text-muted-foreground">Role</label>
                                 <select value={editRole} onChange={(e) => setEditRole(e.target.value as AdminRole)} className={inputClass}>
-                                  <option value="lobby">Lobby</option>
                                   <option value="security">Security</option>
+                                  <option value="section">Section</option>
                                   <option value="ism_admin">ISM Admin</option>
                                   <option value="it">IT Admin (ISMS-F-03)</option>
                                   <option value="approver">Approver</option>

@@ -5,7 +5,7 @@
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { useEffect, useState, useMemo, useCallback } from 'react'
-import { Aperture, ArrowRight, ArrowUpRight, Building2, ConciergeBell, CalendarDays, Camera, CheckCircle2, ChevronDown, ClipboardCheck, FileSignature, Gauge, History, Images, KeyRound, Laptop, LayoutList, LogOut, Mail, MailOpen, Menu, MessageSquare, Palette, Search, Settings, ShieldAlert, ShieldCheck, UserCheck, Users, X } from 'lucide-react'
+import { Aperture, ArrowRight, ArrowUpRight, Building2, CalendarDays, Camera, CheckCircle2, ChevronDown, ClipboardCheck, FileSignature, Gauge, History, Images, KeyRound, Laptop, LayoutList, LogOut, Mail, MailOpen, Menu, MessageSquare, Palette, Search, Settings, ShieldAlert, ShieldCheck, UserCheck, Users, X } from 'lucide-react'
 import { mainNav } from '@/lib/portal-data'
 import { DEFAULT_NAV_LABELS } from '@/lib/nav-labels'
 import { useAuth } from '@/context/AuthContext'
@@ -44,23 +44,23 @@ export function getAdminGroupsForRole(role?: string): AdminGroup[] {
     ]
   }
 
-  if (role === 'lobby') {
+  if (role === 'lobby' || role === 'security') {
     return [
       {
-        title: 'Kiosk Lobby',
+        title: 'Kiosk Security',
         items: [
-          { href: '/admin-lobby', label: 'Admin Lobby', hint: 'Kiosk pendaftaran tamu & kartu dipakai di Lobby', icon: ConciergeBell },
+          { href: '/security', label: 'Security', hint: 'Kiosk pendaftaran tamu & kartu Security', icon: ShieldCheck },
         ],
       },
     ]
   }
 
-  if (role === 'security') {
+  if (role === 'section') {
     return [
       {
-        title: 'Kiosk Pos Security',
+        title: 'Section',
         items: [
-          { href: '/admin-pos-security', label: 'Pos Security', hint: 'Kiosk pos pendaftaran & kartu security', icon: ShieldCheck },
+          { href: '/section', label: 'Registrasi & Daftar Tamu Section', hint: 'Daftarkan tamu Visitor, Vendor, atau Affiliate untuk section Anda', icon: UserCheck },
         ],
       },
     ]
@@ -100,9 +100,7 @@ export function getAdminGroupsForRole(role?: string): AdminGroup[] {
       items: [
         { href: '/dashboard-admin', label: 'Dashboard', hint: 'Ringkasan dokumen yang perlu ditindaklanjuti', icon: Gauge },
         { href: '/kelola-pernyataan-kebijakan', label: 'Policy Read Log', hint: 'Rekap & log pembacaan kebijakan ISMS', icon: ClipboardCheck },
-        { href: '/admin-lobby', label: 'Admin Lobby', hint: 'Kiosk pendaftaran tamu & kartu dipakai di Lobby', icon: ConciergeBell },
-        { href: '/admin-pos-security', label: 'Pos Security', hint: 'Kiosk pos pendaftaran & kartu security', icon: ShieldCheck },
-        { href: '/kelola-pos', label: 'Pengaturan Pos', hint: 'Aktif / nonaktifkan Lobby & Pos Security', icon: Settings },
+        { href: '/security', label: 'Security', hint: 'Kiosk pendaftaran tamu & kartu Security', icon: ShieldCheck },
       ],
     },
     {
@@ -178,7 +176,6 @@ export function Navbar() {
   const [departments, setDepartments] = useState<Department[]>([])
   const [navLabels, setNavLabels] = useState<Record<string, string>>(DEFAULT_NAV_LABELS)
   const [loginOpen, setLoginOpen] = useState(false)
-  const [scrolled, setScrolled] = useState(false)
   const [searchOpen, setSearchOpen] = useState(false)
   const [approvalMessagesOpen, setApprovalMessagesOpen] = useState(false)
 
@@ -200,12 +197,6 @@ export function Navbar() {
       .then((res) => (res.ok ? res.json() : { labels: DEFAULT_NAV_LABELS }))
       .then((data: { labels: Record<string, string> }) => setNavLabels({ ...DEFAULT_NAV_LABELS, ...data.labels }))
       .catch(() => { })
-  }, [])
-
-  useEffect(() => {
-    const onScroll = () => setScrolled(window.scrollY > 12)
-    window.addEventListener('scroll', onScroll, { passive: true })
-    return () => window.removeEventListener('scroll', onScroll)
   }, [])
 
   useEffect(() => { setMobileOpen(false); setDeptMenuOpen(false); setIsmsStandardMenuOpen(false); setFormCsMenuOpen(false); setSettingsMenuOpen(false); setExpandedDept(null) }, [pathname])
@@ -270,6 +261,15 @@ export function Navbar() {
   const navLink = 'nav-wipe relative isolate overflow-hidden rounded-full px-2 py-2 2xl:px-3 text-[11px] uppercase tracking-[0.035em] font-semibold text-primary-foreground/70 transition-colors hover:text-primary-foreground focus-visible:ring-2 focus-visible:ring-accent'
   const navLinkActive = 'bg-accent text-white hover:text-white'
   const adminGroups = useMemo(() => getAdminGroupsForRole(adminUser?.role), [adminUser?.role])
+  // Label the workspace menu by the role the user signed in with.
+  const isKioskRole = adminUser?.role === 'lobby' || adminUser?.role === 'security'
+  const isSectionRole = adminUser?.role === 'section'
+  const roleLabel = adminUser?.role === 'approver'
+    ? `PIC ${adminUser?.department || ''}`.trim()
+    : isKioskRole ? 'Security' : isSectionRole ? 'Section' : (adminUser?.role ?? '')
+  const workspaceLabel = adminUser?.role === 'approver'
+    ? 'PIC Departemen'
+    : isKioskRole ? 'Security' : isSectionRole ? 'Section' : 'Admin Settings'
   const isAdminSectionActive = useMemo(
     () => adminGroups.some((group) => group.items.some((item) => item.href === pathname)),
     [adminGroups, pathname]
@@ -407,16 +407,11 @@ export function Navbar() {
         }
       `}</style>
 
-      <div className="pointer-events-none sticky top-0 z-30 px-4 pt-3 max-[680px]:px-2 max-[680px]:pt-2">
+      <div className="pointer-events-none fixed inset-x-0 top-0 z-30 px-4 pt-3 max-[680px]:px-2 max-[680px]:pt-2">
       <nav
-        className="pointer-events-auto relative mx-auto max-w-[1480px] rounded-full bg-primary text-primary-foreground transition-all duration-300"
+        className="pointer-events-auto relative mx-auto max-w-[1480px] rounded-full bg-primary text-primary-foreground"
         style={{
-          boxShadow: scrolled
-            ? '0 18px 40px -14px color-mix(in oklch, var(--primary) 55%, transparent)'
-            : '0 8px 24px -14px color-mix(in oklch, var(--primary) 45%, transparent)',
-          background: scrolled ? 'color-mix(in oklch, var(--primary) 92%, transparent)' : undefined,
-          backdropFilter: scrolled ? 'blur(14px)' : 'none',
-          WebkitBackdropFilter: scrolled ? 'blur(14px)' : 'none',
+          boxShadow: '0 8px 24px -14px color-mix(in oklch, var(--primary) 45%, transparent)',
         }}
       >
         <div className="flex min-h-[60px] items-center gap-3 pl-2.5 pr-3 max-[680px]:min-h-14 2xl:gap-5">
@@ -534,12 +529,22 @@ export function Navbar() {
                   {adminUser?.role === 'approver' ? (
                     <>
                       <Camera className="size-4" />
-                      <span>PIC Departemen</span>
+                      <span>{workspaceLabel}</span>
+                    </>
+                  ) : isKioskRole ? (
+                    <>
+                      <ShieldCheck className="size-4" />
+                      <span>{workspaceLabel}</span>
+                    </>
+                  ) : isSectionRole ? (
+                    <>
+                      <UserCheck className="size-4" />
+                      <span>{workspaceLabel}</span>
                     </>
                   ) : (
                     <>
                       <Settings className="size-4" />
-                      <span>Admin Settings</span>
+                      <span>{workspaceLabel}</span>
                     </>
                   )}
                   <ChevronDown className={cn('size-4 transition-transform duration-200', settingsMenuOpen && 'rotate-180')} />
@@ -550,7 +555,7 @@ export function Navbar() {
                     {/* Mega-menu: the groups side by side filling all columns cleanly */}
                     <div
                       role="menu"
-                      aria-label={adminUser?.role === 'approver' ? 'Workspace PIC Departemen' : 'Admin Settings'}
+                      aria-label={adminUser?.role === 'approver' ? 'Workspace PIC Departemen' : isKioskRole ? 'Kiosk Security' : isSectionRole ? 'Section' : 'Admin Settings'}
                       className={cn(
                         'absolute left-1/2 top-[calc(100%+10px)] z-20 -translate-x-1/2 flex flex-col overflow-hidden rounded-[1.4rem] border border-border bg-popover text-popover-foreground shadow-2xl',
                         'max-h-[calc(100dvh-5rem)]',
@@ -570,22 +575,22 @@ export function Navbar() {
                       <div className="relative z-10 flex-none flex items-center justify-between gap-4 border-b border-border bg-popover/95 px-5 py-3 backdrop-blur-md">
                         <div>
                           <p className="portal-eyebrow">
-                            {adminUser?.role === 'approver' ? 'Workspace PIC Departemen' : 'Admin Panel'}
+                            {adminUser?.role === 'approver' ? 'Workspace PIC Departemen' : isKioskRole ? 'Kiosk Security' : isSectionRole ? 'Section' : 'Admin Panel'}
                           </p>
                           <p className="mt-0.5 text-xs text-muted-foreground">
                             {adminUser?.role === 'approver'
                               ? `Akses khusus PIC Departemen ${adminUser?.department || 'Terkait'}`
                               : adminUser?.role === 'it'
                               ? 'Pengaturan khusus yang dikelola Divisi IT'
-                              : adminUser?.role === 'lobby'
-                              ? 'Kiosk Registrasi Tamu & Kartu Lobby'
-                              : adminUser?.role === 'security'
-                              ? 'Kiosk Pendaftaran & Kartu Pos Security'
+                              : adminUser?.role === 'lobby' || adminUser?.role === 'security'
+                              ? 'Kiosk Registrasi Tamu & Kartu Security'
+                              : isSectionRole
+                              ? 'Registrasi tamu untuk section Anda'
                               : 'Pilih modul & fitur yang ingin dikelola'}
                           </p>
                         </div>
                         <span className="rounded-full bg-secondary px-2.5 py-1 font-mono-label text-[10px] text-muted-foreground">
-                          {adminUser?.username} ({adminUser?.role === 'approver' ? `PIC ${adminUser?.department || ''}` : adminUser?.role})
+                          {adminUser?.username} ({roleLabel})
                         </span>
                       </div>
                       <div
@@ -731,6 +736,7 @@ export function Navbar() {
         </div>
       </nav>
       </div>
+      <div aria-hidden className="h-[72px] max-[680px]:h-16" />
 
       {/* Mobile backdrop */}
       <div
@@ -783,7 +789,7 @@ export function Navbar() {
           )}
           {isLoggedIn && (
             <>
-              <div className="portal-eyebrow px-3 pb-2 pt-5">Admin Settings</div>
+              <div className="portal-eyebrow px-3 pb-2 pt-5">{workspaceLabel}</div>
               {adminGroups.map((group, gi) => (
                 <div key={group.title}>
                   <p className={cn('px-3 pb-1 text-[10px] font-bold uppercase tracking-wide text-muted-foreground/70', gi > 0 && 'pt-2.5')}>{group.title}</p>

@@ -26,7 +26,7 @@ function randomPassword() {
   return Array.from(bytes, (n) => alphabet[n % alphabet.length]).join('')
 }
 
-const ROLE_LABEL: Record<string, string> = { ism_admin: 'ISM Admin', lobby: 'Lobby', security: 'Security', approver: 'Approver' }
+const ROLE_LABEL: Record<string, string> = { ism_admin: 'ISM Admin', lobby: 'Security', security: 'Security', approver: 'Approver' }
 const inputClass = 'h-10 w-full rounded-xl border border-input bg-card px-3 text-sm text-foreground outline-none transition focus:border-ring focus:ring-4 focus:ring-ring/15'
 
 export function ApproverAccountButton({ name, email, account, onCreated }: { name: string; email: string; account: ApproverAccount | null; onCreated: () => void }) {

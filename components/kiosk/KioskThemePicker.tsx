@@ -1,7 +1,7 @@
 // components/kiosk/KioskThemePicker.tsx
 'use client'
 
-// "Tema" in the header of Admin Lobby / Pos Security: the post's own account
+// "Tema" in the header of Security: the page's own account
 // picks the colours of its page itself — no ISM Admin needed. It only changes
 // that post's page; the portal and the other post keep theirs.
 
@@ -104,7 +104,7 @@ export function KioskThemePicker({ station }: { station: KioskThemeTarget }) {
 
   return (
     <>
-      <button onClick={() => setOpen(true)} aria-label="Tema" title={`Tema warna ${name}`} className="flex items-center gap-1.5 rounded-md border border-primary-foreground/20 px-2.5 py-2 text-xs transition-colors hover:bg-primary-foreground/10 sm:px-3">
+      <button onClick={() => setOpen(true)} aria-label="Tema" title={`Tema warna ${name}`} className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors hover:bg-white/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60 sm:px-3">
         <Palette className="size-4" /><span className="hidden sm:inline">Tema</span>
       </button>
 

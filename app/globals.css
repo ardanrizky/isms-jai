@@ -557,6 +557,12 @@
   input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), select, textarea { font-size: 16px !important; }
 }
 
+/* Hide native datalist dropdown arrow on history autocomplete inputs. */
+input[list]::-webkit-calendar-picker-indicator,
+input[list]::-webkit-list-button {
+  display: none !important;
+}
+
 /* Action icons get a word under them where there is no hover to show a
    tooltip — phones (the card layout) and touch screens. */
 @media (max-width: 680px), (hover: none) {

@@ -1,3 +1,11 @@
+// Today's local date ("YYYY-MM-DD") for prefilling the visit date input.
+export function todayVisitDate(now = new Date()): string {
+  const year = now.getFullYear()
+  const month = String(now.getMonth() + 1).padStart(2, '0')
+  const day = String(now.getDate()).padStart(2, '0')
+  return `${year}-${month}-${day}`
+}
+
 // Planned visit date ("YYYY-MM-DD") from a request body. Empty -> null (walk-in);
 // anything that is not a real calendar date -> undefined (reject with 400).
 export function parseVisitDate(value: unknown): string | null | undefined {

@@ -13,7 +13,7 @@ export function getJwtSecret(): string {
 // 'approver': an account that only decides the approval requests sent to its
 // own e-mail address ("Persetujuan Saya"). It is NOT an admin: every guard
 // below except getSessionFromRequest treats it as not logged in.
-export type AdminRole = 'ism_admin' | 'lobby' | 'security' | 'approver' | 'it'
+export type AdminRole = 'ism_admin' | 'lobby' | 'security' | 'approver' | 'it' | 'section'
 export type SessionPayload = { sub: number; username: string; role: AdminRole }
 
 /**
@@ -57,7 +57,7 @@ export function getSessionFromRequest(request: NextRequest): SessionPayload | nu
  */
 export function getAdminFromRequest(request: NextRequest): SessionPayload | null {
   const session = getSessionFromRequest(request)
-  return session && session.role !== 'approver' ? session : null
+  return session && session.role !== 'approver' && session.role !== 'section' ? session : null
 }
 
 /**

@@ -233,7 +233,7 @@ export const THEME_STORAGE_KEY = 'isms-theme-vars'
 export const THEME_TARGETS = ['portal', 'lobby', 'security'] as const
 export type ThemeTarget = (typeof THEME_TARGETS)[number]
 export type KioskThemeTarget = Exclude<ThemeTarget, 'portal'>
-export const THEME_TARGET_LABEL: Record<ThemeTarget, string> = { portal: 'Portal', lobby: 'Admin Lobby', security: 'Pos Security' }
+export const THEME_TARGET_LABEL: Record<ThemeTarget, string> = { portal: 'Portal', lobby: 'Security', security: 'Security' }
 export const isThemeTarget = (value: unknown): value is ThemeTarget => typeof value === 'string' && (THEME_TARGETS as readonly string[]).includes(value)
 /** Cache of a post's own colours, so its page paints them at once on the next visit. */
 export const kioskThemeStorageKey = (target: KioskThemeTarget) => `isms-theme-vars-${target}`

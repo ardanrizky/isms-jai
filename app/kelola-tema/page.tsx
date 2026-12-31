@@ -26,14 +26,14 @@ import {
   kioskThemeStorageKey,
 } from '@/lib/theme'
 
-// own: false on Admin Lobby / Pos Security while it follows the portal's theme.
+// own: false on Security while it follows the portal's theme.
 type StoredTheme = { params: ThemeParams; presetId: string | null; updatedAt: string | null; updatedBy: string | null; own: boolean }
 
 const TARGET_ICON: Record<ThemeTarget, typeof Globe> = { portal: Globe, lobby: Building2, security: ShieldCheck }
 const TARGET_HINT: Record<ThemeTarget, string> = {
   portal: 'Seluruh halaman portal.',
-  lobby: 'Halaman kiosk Admin Lobby saja.',
-  security: 'Halaman kiosk Pos Security saja.',
+  lobby: 'Halaman kiosk Security saja.',
+  security: 'Halaman kiosk Security saja.',
 }
 
 const HARMONIES: { id: Harmony; label: string; hint: string }[] = [
@@ -166,7 +166,7 @@ export default function KelolaTemaPage() {
     }
   }
 
-  // Admin Lobby / Pos Security: drop its own theme and follow the portal's again.
+  // Security: drop its own theme and follow the portal's again.
   const followPortal = async () => {
     if (target === 'portal') return
     setSaving(true)

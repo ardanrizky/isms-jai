@@ -3,11 +3,14 @@
 // "Scan Kartu" at a kiosk: one scan of a card does what that card calls for at
 // that post, so nobody has to look the guest up in the list first.
 //
-// Pos Security
+// Security (the single kiosk at /security)
 //   - a Security card a guest is holding      → scan OUT: the visit is closed;
+//   - a work-area card a guest holds          → scan OUT: taken back, guest
+//     holds the Security card again;
+//   - a direct-registration card              → scan OUT: visit is closed;
 //   - a card nobody holds                     → scan IN: the guests waiting for
 //     approval are returned, to pick who gets this card.
-// Admin Lobby
+// Legacy lobby station (kept for the old lobby role/API callers)
 //   - a Lobby card a guest is holding         → scan OUT: taken back (the guest
 //     goes back to the Security card, or the visit is closed when the Lobby
 //     registered the guest itself);
@@ -19,7 +22,6 @@
 // separate): then 'choose' lists them and the scan is repeated with `id`.
 
 import { NextRequest, NextResponse } from 'next/server'
-import { stationOffMessage } from '@/lib/kiosk-stations'
 import { getKioskAdminFromRequest } from '@/lib/auth'
 import { query } from '@/lib/db'
 import { LOBBY_CARD_LABEL, lobbyCardKind, normalizeCardNo } from '@/lib/card-ranges'
@@ -68,15 +70,15 @@ const HOLDS_LOBBY_CARD = `stage = 'active' AND (entry_path <> 'security' OR at_w
 export async function POST(request: NextRequest) {
   const session = getKioskAdminFromRequest(request)
   if (!session) return NextResponse.json({ message: 'Unauthorized.' }, { status: 401 })
-  const off = await stationOffMessage(session.role)
-  if (off) return NextResponse.json({ message: off }, { status: 403 })
 
   try {
     await ensureRegistrationIdsColumns()
     const body = await request.json().catch(() => ({})) as { barcode?: string; station?: string; id?: number; mode?: string }
     const barcode = normalizeCardNo(body.barcode)
     if (!barcode) return NextResponse.json({ message: 'Barcode wajib diisi.' }, { status: 400 })
-    const station = session.role === 'security' ? 'security' : session.role === 'lobby' ? 'lobby' : body.station === 'security' ? 'security' : 'lobby'
+    const station = body.station === 'security' || body.station === 'lobby'
+      ? body.station
+      : session.role === 'security' ? 'security' : 'lobby'
     const pick = Number.isInteger(body.id) ? Number(body.id) : null
     const only = (rows: Row[]) => (pick ? rows.filter((row) => row.id === pick) : rows)
 
@@ -89,13 +91,57 @@ export async function POST(request: NextRequest) {
       if (holders.length === 1) {
         const guest = holders[0]
         if (guest.at_work_area) {
-          return NextResponse.json({ result: 'blocked', registration: guest, message: `${guest.full_name} masih memegang kartu Lobby: tukar kembali di Lobby dulu, baru kartu Security bisa ditutup. (Kartu Lobby-nya hilang? Pakai "Tutup Manual" di daftar.)` }, { status: 409 })
+          return NextResponse.json({ result: 'blocked', registration: guest, message: `${guest.full_name} masih memegang kartu kerja: kembalikan kartu kerjanya dulu, baru kartu Security bisa ditutup. (Kartu kerjanya hilang? Pakai "Tutup Manual" di daftar.)` }, { status: 409 })
         }
         const closed = await query<Row>(
           `UPDATE vendor_registrations SET stage = 'closed', current_card_type = NULL, at_work_area = false, exit_at = now()
            WHERE id = $1 AND stage = 'active' RETURNING ${SELECT_COLUMNS}`, [guest.id]
         )
         return NextResponse.json({ result: 'out', registration: closed.rows[0] ?? guest, message: `Scan out: ${guest.full_name} keluar, kartu ${CARD_LABEL[guest.security_card_type]} dikembalikan.` })
+      }
+      // A guest holding a work-area card while its Security card is still out: take the work card back.
+      const workHolders = await query<Row>(
+        `SELECT ${SELECT_COLUMNS} FROM vendor_registrations
+         WHERE stage = 'active' AND entry_path = 'security' AND at_work_area AND (
+           (current_card_type = 'visitor' AND visitor_card_barcode = $1) OR
+           (current_card_type = 'vendor' AND vendor_card_barcode = $1) OR
+           (current_card_type = 'supplier' AND supplier_card_barcode = $1) OR
+           (current_card_type = 'affiliate' AND affiliate_card_barcode = $1) OR
+           (current_card_type = 'special_area' AND special_area_card_barcode = $1) OR
+           (current_card_type = 'photography' AND photography_card_barcode = $1))
+         ORDER BY entry_at DESC LIMIT 1`, [barcode]
+      )
+      if (workHolders.rows.length > 0) {
+        const guest = workHolders.rows[0]
+        const card = CARD_LABEL[guest.current_card_type as CardType]
+        const column = `${guest.security_card_type}_card_barcode`
+        const back = await query<Row>(
+          `UPDATE vendor_registrations
+           SET current_card_type = security_card_type, ${column} = security_card_barcode, at_work_area = false
+           WHERE id = $1 AND stage = 'active' RETURNING ${SELECT_COLUMNS}`, [guest.id]
+        )
+        return NextResponse.json({ result: 'returned', registration: back.rows[0] ?? guest, message: `Scan out: kartu ${card} dari ${guest.full_name} diterima. Tamu kembali memegang kartu ${CARD_LABEL[guest.security_card_type]} Security.` })
+      }
+      // Direct cards issued from the Security quick-register buttons are returned here too.
+      const directHolders = await query<Row>(
+        `SELECT ${SELECT_COLUMNS} FROM vendor_registrations
+         WHERE stage = 'active' AND entry_path <> 'security' AND (
+           (current_card_type = 'visitor' AND visitor_card_barcode = $1) OR
+           (current_card_type = 'vendor' AND vendor_card_barcode = $1) OR
+           (current_card_type = 'supplier' AND supplier_card_barcode = $1) OR
+           (current_card_type = 'affiliate' AND affiliate_card_barcode = $1) OR
+           (current_card_type = 'special_area' AND special_area_card_barcode = $1) OR
+           (current_card_type = 'photography' AND photography_card_barcode = $1))
+         ORDER BY entry_at DESC`, [barcode]
+      )
+      if (directHolders.rows.length > 0) {
+        const guest = directHolders.rows[0]
+        const card = CARD_LABEL[guest.current_card_type as CardType]
+        const closed = await query<Row>(
+          `UPDATE vendor_registrations SET stage = 'closed', current_card_type = NULL, exit_at = now()
+           WHERE id = $1 AND stage = 'active' RETURNING ${SELECT_COLUMNS}`, [guest.id]
+        )
+        return NextResponse.json({ result: 'out', registration: closed.rows[0] ?? guest, message: `Scan out: ${guest.full_name} keluar, kartu ${card} dikembalikan.` })
       }
       // A companion holding a Security card coming back
       const compHolders = await query<{
@@ -142,35 +188,19 @@ export async function POST(request: NextRequest) {
         `SELECT ${SELECT_COLUMNS} FROM vendor_registrations WHERE stage = 'pending_approval' ORDER BY registered_at ASC`
       )).rows
       if (waiting.length === 0) {
-        return NextResponse.json({ result: 'unknown', message: 'Kartu ini tidak sedang dipakai, dan tidak ada tamu yang menunggu approval. Daftarkan tamunya dulu.' })
+        return NextResponse.json({ result: 'unknown', message: `Kartu ${barcode} tidak sedang dipakai tamu dan belum ada yang menunggu approval. Daftarkan tamunya dulu.` })
       }
       return NextResponse.json({ result: 'in', candidates: waiting, message: 'Scan in: kartu ini belum dipakai. Berikan kepada:' })
     }
 
-    // Admin Lobby
-    // "Panggil Record": the guest's record by the Security card it carries — nothing is changed here.
-    if (body.mode === 'call') {
-      const found = (await query<Row>(
-        `SELECT ${SELECT_COLUMNS} FROM vendor_registrations
-         WHERE stage = 'active' AND entry_path = 'security' AND security_card_barcode = $1 ORDER BY at_work_area, entry_at DESC`, [barcode]
-      )).rows
-      const arriving = found.filter((row) => !row.at_work_area)
-      if (arriving.length === 1 || (arriving.length > 1 && pick && arriving.some((row) => row.id === pick))) {
-        const guest = arriving.find((row) => row.id === pick) ?? arriving[0]
-        return NextResponse.json({ result: 'swap', registration: guest, message: `${guest.full_name} membawa kartu ${CARD_LABEL[guest.security_card_type]} Security.` })
-      }
-      if (arriving.length > 1) return NextResponse.json({ result: 'choose', candidates: arriving, message: 'Nomor ini dipakai di lebih dari satu jenis kartu Security: pilih tamunya.' })
-      if (found.length) return NextResponse.json({ result: 'blocked', registration: found[0], message: `${found[0].full_name} sudah menukar kartu Security ${barcode} dengan kartu Lobby.` })
-      const waiting = (await query<{ n: string }>("SELECT count(*)::text AS n FROM vendor_registrations WHERE stage = 'pending_approval'")).rows[0]
-      return NextResponse.json({ result: 'unknown', message: `Tidak ada tamu yang sedang memegang kartu Security ${barcode}.${Number(waiting.n) ? ' Mungkin tamunya belum di-approve di Pos Security.' : ''}` })
-    }
+    // Legacy lobby station
     const holders = only((await query<Row>(`SELECT ${SELECT_COLUMNS} FROM vendor_registrations WHERE ${HOLDS_LOBBY_CARD} ORDER BY entry_at DESC`, [barcode])).rows)
     if (holders.length > 1) return NextResponse.json({ result: 'choose', candidates: holders, message: 'Nomor ini dipakai di lebih dari satu jenis kartu: pilih tamunya.' })
     if (holders.length === 1) {
       const guest = holders[0]
       const card = CARD_LABEL[guest.current_card_type as CardType]
       if (guest.entry_path === 'security') {
-        // back on the Security card; the visit is closed at Pos Security
+        // back on the Security card; the visit is closed at Security
         const column = `${guest.security_card_type}_card_barcode`
         const back = await query<Row>(
           `UPDATE vendor_registrations
@@ -202,10 +232,10 @@ export async function POST(request: NextRequest) {
          WHERE stage = 'active' AND entry_path = 'security' AND NOT at_work_area AND security_card_barcode = $1 LIMIT 1`, [barcode]
       )).rows[0]
       return NextResponse.json(security
-        ? { result: 'blocked', registration: security, message: `Ini kartu ${CARD_LABEL[security.security_card_type]} Security milik ${security.full_name}: dikembalikan di Pos Security, bukan di Lobby.` }
+        ? { result: 'blocked', registration: security, message: `Ini kartu ${CARD_LABEL[security.security_card_type]} Security milik ${security.full_name}: dikembalikan di Security, bukan di Lobby.` }
         : { result: 'unknown', message: 'Kartu ini tidak sedang dipakai tamu mana pun: tidak ada yang perlu dikembalikan.' })
     }
-    // a guest arriving from Pos Security with its card
+    // a guest arriving from Security with its card
     const arriving = only((await query<Row>(
       `SELECT ${SELECT_COLUMNS} FROM vendor_registrations
        WHERE stage = 'active' AND entry_path = 'security' AND NOT at_work_area AND security_card_barcode = $1 ORDER BY entry_at DESC`, [barcode]

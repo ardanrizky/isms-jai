@@ -117,10 +117,9 @@ describe.skipIf(!enabled)('Admin Lobby & Pos Security Interconnectivity Flow', (
     expect(approveData.registration.entry_at).toBeTruthy()
 
     // 4. Visitor walks from Pos Security to Admin Lobby
-    // Admin Lobby scans the Security Card to call the visitor's record
+    // Admin Lobby scans the Security Card; the visitor's record comes up to swap cards
     const lobbyScanCallRes = await scanRoute.POST(req('/api/vendor-registrations/scan', 'POST', {
       barcode: SEC_CARD,
-      mode: 'call',
     }, lobbyCookie))
     expect(lobbyScanCallRes.status).toBe(200)
     const scanCallData = await lobbyScanCallRes.json()
@@ -158,17 +157,15 @@ describe.skipIf(!enabled)('Admin Lobby & Pos Security Interconnectivity Flow', (
     expect(securityCloseBlockedRes.status).toBe(409)
     const secBlockedData = await securityCloseBlockedRes.json()
     expect(secBlockedData.result).toBe('blocked')
-    expect(secBlockedData.message).toContain('masih memegang kartu Lobby — tukar kembali di Lobby dulu')
+    expect(secBlockedData.message).toContain('masih memegang kartu kerja: kembalikan kartu kerjanya dulu')
 
-    // 7. Lobby guardrail while at work area: Calling record again shows already swapped
+    // 7. Rescanning the Security card at Lobby while the guest is at work area does not swap it back
     const lobbyCallAgainRes = await scanRoute.POST(req('/api/vendor-registrations/scan', 'POST', {
       barcode: SEC_CARD,
-      mode: 'call',
     }, lobbyCookie))
     expect(lobbyCallAgainRes.status).toBe(200)
     const callAgainData = await lobbyCallAgainRes.json()
-    expect(callAgainData.result).toBe('blocked')
-    expect(callAgainData.message).toContain('sudah menukar kartu Security')
+    expect(callAgainData.result).toBe('unknown')
 
     // 8. Visitor finishes work and returns the Lobby Vendor Card at Admin Lobby
     const lobbyScanReturnRes = await scanRoute.POST(req('/api/vendor-registrations/scan', 'POST', {
@@ -190,7 +187,7 @@ describe.skipIf(!enabled)('Admin Lobby & Pos Security Interconnectivity Flow', (
     expect(lobbyReturnSecCardBlockedRes.status).toBe(200)
     const lobbyBlockedData = await lobbyReturnSecCardBlockedRes.json()
     expect(lobbyBlockedData.result).toBe('blocked')
-    expect(lobbyBlockedData.message).toContain('dikembalikan di Pos Security, bukan di Lobby')
+    expect(lobbyBlockedData.message).toContain('dikembalikan di Security, bukan di Lobby')
 
     // 10. Visitor goes to Pos Security for final checkout
     const secFinalCheckoutRes = await scanRoute.POST(req('/api/vendor-registrations/scan', 'POST', {
@@ -201,7 +198,7 @@ describe.skipIf(!enabled)('Admin Lobby & Pos Security Interconnectivity Flow', (
     expect(secCheckoutData.result).toBe('out')
     expect(secCheckoutData.registration.stage).toBe('closed')
     expect(secCheckoutData.registration.exit_at).toBeTruthy()
-    expect(secCheckoutData.message).toContain('Scan out —')
+    expect(secCheckoutData.message).toContain('Scan out:')
   })
 
   it('Scenario 2: Direct registration at Admin Lobby (skipping Security approval flow)', async () => {

@@ -1,9 +1,9 @@
 // components/kiosk/ReturnCardDialog.tsx
 'use client'
 
-// "Pengembalian Kartu ID" at Admin Lobby and Pos Security (as on the old
-// reception screen): a window that only takes cards back — at the Lobby its
-// own cards, at Pos Security the Security cards (which ends the visit). Scan the returned card — the guest it
+// "Pengembalian Kartu ID" at Security: a window that only takes cards back.
+// Each column lists one kind of card in hand, plus the paired card when a
+// guest holds two at once. Scan the returned card — the guest it
 // belongs to is found and the card is recorded as returned; it stays open so
 // several cards can be handed in one after another. Underneath, as on the old
 // screen, every card that is out right now: one column per kind, each line
@@ -27,15 +27,10 @@ const LOBBY_COLUMNS: Omit<Column, 'lines'>[] = [
   { key: 'security', label: 'Security', bg: '#5c3b4e', color: '#ffffff', withPair: true },
   { key: 'vendor', label: 'Vendor', bg: '#e6cf5c', color: '#3d3400' },
   { key: 'visitor', label: 'Visitor', bg: '#8f86d8', color: '#ffffff' },
+  { key: 'supplier', label: 'Supplier', bg: '#3f9c93', color: '#ffffff' },
   { key: 'affiliate', label: 'Affiliate', bg: '#b78be0', color: '#ffffff' },
   { key: 'special_area', label: 'Special Area', bg: '#c63a4c', color: '#ffffff' },
   { key: 'photography', label: 'Photography', bg: '#6fb86a', color: '#12340f' },
-]
-// Pos Security hands out three kinds of card; each line also shows the Lobby card the guest holds instead, if any.
-const SECURITY_COLUMNS: Omit<Column, 'lines'>[] = [
-  { key: 'visitor', label: 'Visitor', bg: '#8f86d8', color: '#ffffff', withPair: true },
-  { key: 'vendor', label: 'Vendor', bg: '#e6cf5c', color: '#3d3400', withPair: true },
-  { key: 'supplier', label: 'Supplier', bg: '#3f9c93', color: '#ffffff', withPair: true },
 ]
 
 // "13-OKT 2026", the way the old screen wrote it
@@ -81,29 +76,21 @@ export function ReturnCardDialog({
       // the Lobby card in hand, if any
       const lobbyType = guest.current_card_type && (!fromSecurity || guest.at_work_area) ? guest.current_card_type : null
       const lobbyCode = lobbyType ? (guest[CARD_BARCODE_FIELD[lobbyType]] as string | null) : null
-      if (station === 'security') {
-        // this post's own cards, by kind; one that was swapped at the Lobby can't come back here yet
-        if (fromSecurity && guest.security_card_barcode) {
-          add(guest.security_card_type, { key: `s${guest.id}`, code: guest.security_card_barcode, since: guest.entry_at, name: guest.full_name, pair: lobbyCode, note: lobbyCode ? 'masih memegang kartu Lobby' : undefined, returnable: !guest.at_work_area })
-        }
-        continue
-      }
+      // the work-area card in hand, if any
       // a Security card stays out for the whole visit — with the Lobby card it was swapped for, if any
       if (fromSecurity && guest.security_card_barcode) {
-        add('security', { key: `s${guest.id}`, code: guest.security_card_barcode, since: guest.entry_at, name: guest.full_name, pair: lobbyCode, note: guest.security_card_type, returnable: false })
+        add('security', { key: `s${guest.id}`, code: guest.security_card_barcode, since: guest.entry_at, name: guest.full_name, pair: lobbyCode, note: lobbyCode ? `masih memegang kartu ${lobbyType}` : guest.security_card_type, returnable: !guest.at_work_area })
       }
-      if (lobbyType && lobbyCode && lobbyType !== 'supplier') {
+      if (lobbyType && lobbyCode) {
         add(lobbyType, { key: `l${guest.id}`, code: lobbyCode, since: guest.entry_at, name: guest.full_name, returnable: true })
       }
     }
-    if (station === 'lobby') {
-      for (const card of permitCards) {
-        // Special Area & Photography cards are scanned back in here (stamping exit/return time automatically)
-        if (card.type === 'special_area' || card.type === 'photography') add(card.type, { key: card.key, code: card.code, since: card.from, name: card.name, note: card.note, returnable: true })
-      }
+    for (const card of permitCards) {
+      // Special Area & Photography cards are scanned back in here (stamping exit/return time automatically)
+      if (card.type === 'special_area' || card.type === 'photography') add(card.type, { key: card.key, code: card.code, since: card.from, name: card.name, note: card.note, returnable: true })
     }
-    return (station === 'security' ? SECURITY_COLUMNS : LOBBY_COLUMNS).map((column) => ({ ...column, lines: (lines[column.key] ?? []).sort(byCode) }))
-  }, [registrations, permitCards, station])
+    return LOBBY_COLUMNS.map((column) => ({ ...column, lines: (lines[column.key] ?? []).sort(byCode) }))
+  }, [registrations, permitCards])
 
   const send = async (code: string, id?: number) => {
     busyRef.current = true
@@ -141,13 +128,13 @@ export function ReturnCardDialog({
 
   return (
     <div className="fixed inset-0 z-50 grid place-items-center bg-black/50 p-3 backdrop-blur-[2px] sm:p-4">
-      <div role="dialog" aria-modal="true" aria-label="Pengembalian Kartu ID" data-station={station} className={`flex max-h-[94vh] w-full flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-2xl ${station === 'security' ? 'max-w-3xl' : 'max-w-6xl'}`}>
+      <div role="dialog" aria-modal="true" aria-label="Pengembalian Kartu ID" data-station={station} className="flex max-h-[94vh] w-full flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-2xl max-w-6xl">
         <div className="flex items-center justify-between bg-primary px-5 py-4 text-primary-foreground">
           <div className="flex items-center gap-2.5">
             <Undo2 className="size-5" />
             <div>
               <h2 className="text-base font-bold">Pengembalian Kartu ID</h2>
-              <p className="text-xs text-primary-foreground/75">{station === 'security' ? 'Scan kartu Security yang dikembalikan — kunjungan tamunya ditutup.' : 'Scan barcode kartu ID yang dikembalikan — satu per satu.'}</p>
+              <p className="text-xs text-primary-foreground/75">Scan barcode kartu ID yang dikembalikan — satu per satu.</p>
             </div>
           </div>
           <button type="button" onClick={onClose} aria-label="Tutup" className="grid size-8 place-items-center rounded-full text-primary-foreground/70 transition hover:bg-primary-foreground/15 hover:text-primary-foreground"><X className="size-[18px]" /></button>
@@ -192,7 +179,7 @@ export function ReturnCardDialog({
           {/* Every card that is out, one column per kind — as on the old reception screen. */}
           <div className="p-5">
             <div className="overflow-x-auto rounded-xl border border-border">
-              <div className={`grid divide-x divide-border ${station === 'security' ? 'min-w-[540px] grid-cols-3' : 'min-w-[960px] grid-cols-[1.6fr_repeat(5,minmax(0,1fr))]'}`} data-testid="cards-out">
+              <div className="grid min-w-[1120px] grid-cols-[1.6fr_repeat(6,minmax(0,1fr))] divide-x divide-border" data-testid="cards-out">
                 {columns.map((column) => {
                   const lines = column.lines
                   return (
@@ -212,7 +199,7 @@ export function ReturnCardDialog({
                                 if (!line.returnable || busyRef.current) return
                                 send(line.code)
                               }}
-                              title={line.returnable ? `${line.name} — klik untuk langsung mengembalikan kartu ${line.code}` : `${line.name}${line.note ? ` · ${line.note}` : ''}${station === 'security' ? ' — tukar kembali di Lobby dulu' : column.key === 'security' ? ' — dikembalikan di Pos Security' : ' — dikembalikan lewat izinnya'}`}
+                              title={line.returnable ? `${line.name} — klik untuk langsung mengembalikan kartu ${line.code}` : `${line.name}${line.note ? ` · ${line.note}` : ''} — dikembalikan lewat izinnya`}
                               className={`block w-full px-2 py-1.5 text-center transition rounded-md ${line.returnable ? 'cursor-pointer hover:bg-primary/15 active:scale-[0.98]' : 'cursor-default opacity-60'}`}
                             >
                               <div className="flex items-center justify-center gap-1.5 flex-wrap">
@@ -235,9 +222,7 @@ export function ReturnCardDialog({
               </div>
             </div>
             <p className="mt-2 text-[11px] text-muted-foreground">
-              {station === 'security'
-                ? 'Tiap baris: nomor kartu Security ⟹ tanggal ⟹ kartu Lobby yang sedang dipegang tamu sebagai gantinya (kosong bila tidak ada). Tamu yang masih memegang kartu Lobby harus menukarnya kembali di Lobby dulu.'
-                : 'Kolom Security: nomor kartu Security ⟹ tanggal ⟹ kartu Lobby yang dipegang sebagai gantinya (kosong bila belum ditukar). Kartu Security dikembalikan di Pos Security. Kartu Special Area dan Photography di-scan di sini — jam pengembalian kartu di izinnya ikut tercatat otomatis.'}
+              Kolom Security: nomor kartu Security ⟹ tanggal ⟹ kartu yang dipegang sebagai gantinya (kosong bila belum ditukar). Kartu Special Area dan Photography di-scan di sini — jam pengembalian kartu di izinnya ikut tercatat otomatis.
             </p>
           </div>
         </div>

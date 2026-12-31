@@ -58,12 +58,12 @@ describe('Multi-Role Navigation & Permission Audit', () => {
     })
   })
 
-  describe('3. Role: lobby (Lobby Kiosk Administrator)', () => {
-    it('receives only Lobby Kiosk menu in navbar', () => {
+  describe('3. Role: lobby (Security Kiosk Administrator)', () => {
+    it('receives only Security Kiosk menu in navbar', () => {
       const groups = getAdminGroupsForRole('lobby')
       expect(groups.length).toBe(1)
-      expect(groups[0].title).toBe('Kiosk Lobby')
-      expect(groups[0].items[0].href).toBe('/admin-lobby')
+      expect(groups[0].title).toBe('Kiosk Security')
+      expect(groups[0].items[0].href).toBe('/security')
     })
 
     it('has kiosk-level authorization for visitor management', () => {
@@ -77,11 +77,11 @@ describe('Multi-Role Navigation & Permission Audit', () => {
   })
 
   describe('4. Role: security (Security Post Administrator)', () => {
-    it('receives only Security Post Kiosk menu in navbar', () => {
+    it('receives only Security Kiosk menu in navbar', () => {
       const groups = getAdminGroupsForRole('security')
       expect(groups.length).toBe(1)
-      expect(groups[0].title).toBe('Kiosk Pos Security')
-      expect(groups[0].items[0].href).toBe('/admin-pos-security')
+      expect(groups[0].title).toBe('Kiosk Security')
+      expect(groups[0].items[0].href).toBe('/security')
     })
   })
 
@@ -108,8 +108,8 @@ describe('Multi-Role Navigation & Permission Audit', () => {
           return department ? '/kelola-permintaan-foto-video' : '/persetujuan-saya'
         }
         if (role === 'it') return '/kelola-izin-alat-it'
-        if (role === 'lobby') return '/admin-lobby'
-        if (role === 'security') return '/admin-pos-security'
+        if (role === 'lobby') return '/security'
+        if (role === 'security') return '/security'
         return '/dashboard-admin'
       }
 

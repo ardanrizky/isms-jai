@@ -16,7 +16,7 @@ type AdminRow = {
   username: string
   email: string | null
   password_hash: string
-  role: 'ism_admin' | 'lobby' | 'security' | 'approver' | 'it'
+  role: 'ism_admin' | 'lobby' | 'security' | 'approver' | 'it' | 'section'
   department_id: number | null
   section_id: number | null
 }

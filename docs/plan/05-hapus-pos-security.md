@@ -1,6 +1,6 @@
 # 05 - Hapus Pos Security & Pengaturan Pos
 
-Status: Belum mulai (keputusan final sudah ada; eksekusi bersama task 02)
+Status: Review (implementasi selesai di working tree; verifikasi test lulus, belum commit)
 Prioritas: 5 (sudah ada keputusan final, tetap hati-hati dengan data lama)
 Estimasi: 0.5-1 hari
 Pemilik saran: A
@@ -53,9 +53,9 @@ Menghapus Pos Security dan menu/setting "Pengaturan Pos" sesuai keputusan final,
 ## Checkpoint
 
 - [x] Keputusan final: Pos Security + Pengaturan Pos dihapus, digabung ke Admin Lobby -> rename "Security"
-- [ ] Inventarisasi referensi selesai
-- [ ] Fungsi Pos Security tergabung di halaman Security
-- [ ] Menu & akses Pos Security/Pengaturan Pos dihapus/nonaktif
+- [x] Inventarisasi referensi selesai
+- [x] Fungsi Pos Security tergabung di halaman Security
+- [x] Menu & akses Pos Security/Pengaturan Pos dihapus/nonaktif
 - [ ] Verifikasi manual
-- [ ] Test & build
+- [x] Test & build
 - [ ] Commit + update `checkpoint.md`

@@ -4,7 +4,7 @@
 // 1. Visit schedule (visit_date)
 // 2. Repeat-visitor history autocomplete
 // 3. Extra ID cards / companions (registration_ids table)
-// 4. KTP verification & return (RBAC: security allowed, lobby forbidden)
+// 4. KTP verification & return (RBAC: Security kiosk roles security/lobby + ism_admin allowed)
 //
 // Runs with: npm run test:db
 
@@ -104,14 +104,14 @@ describe.skipIf(!enabled)('Trial Feedback Features Integration (Poin 1 - 4)', ()
     expect(found.company_remark).toBe('PT Vendor Solusi')
 
     // 3. KTP verification RBAC (Poin 4)
-    // Lobby attempts to verify KTP -> must be 403 Forbidden
+    // Legacy lobby role now shares the Security kiosk page -> allowed
     const lobVerifyRes = await idRoute.PUT(
       req(`/api/vendor-registrations/${regId}`, 'PUT', { action: 'verifyId' }, lobbyCookie),
       { params: Promise.resolve({ id: String(regId) }) }
     )
-    expect(lobVerifyRes.status).toBe(403)
+    expect(lobVerifyRes.status).toBe(200)
 
-    // Pos Security verifies KTP -> 200 OK
+    // Security verifies KTP -> 200 OK
     const secVerifyRes = await idRoute.PUT(
       req(`/api/vendor-registrations/${regId}`, 'PUT', { action: 'verifyId' }, securityCookie),
       { params: Promise.resolve({ id: String(regId) }) }

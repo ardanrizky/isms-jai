@@ -66,39 +66,15 @@ const MONTH_BADGES = generateMonthBadges()
 // Security keep separate registers, so clicking a month opens a small choice
 // between the two instead of guessing which one the admin wants.
 function MonthBadgeLink({ label, monthIndex, year }: { label: string; monthIndex: number; year: number }) {
-  const [open, setOpen] = useState(false)
   return (
-    <div className="relative">
-      <button
-        type="button"
-        onClick={() => setOpen((v) => !v)}
-        className="w-full rounded-full px-1 py-1 text-center text-[9.5px] font-bold transition hover:opacity-75"
-        style={year === 2024 ? { background: '#d6f5f5', color: '#1a7a7a' } : { background: '#d4f5c8', color: '#2f7a1f' }}
-      >
-        {label}
-      </button>
-      {open && (
-        <>
-          <div className="fixed inset-0 z-30" onClick={() => setOpen(false)} />
-          <div className="absolute left-1/2 top-full z-40 mt-1 w-40 -translate-x-1/2 overflow-hidden rounded-lg border border-border bg-card shadow-lg">
-            <Link
-              href={`/admin-lobby?month=${monthIndex}&year=${year}`}
-              onClick={() => setOpen(false)}
-              className="flex items-center gap-2 px-3 py-2 text-[11px] font-semibold text-foreground transition hover:bg-secondary"
-            >
-              <UserPlus className="size-3.5" /> Admin Lobby
-            </Link>
-            <Link
-              href={`/admin-pos-security?month=${monthIndex}&year=${year}`}
-              onClick={() => setOpen(false)}
-              className="flex items-center gap-2 border-t border-border px-3 py-2 text-[11px] font-semibold text-foreground transition hover:bg-secondary"
-            >
-              <ShieldCheck className="size-3.5" /> Pos Security
-            </Link>
-          </div>
-        </>
-      )}
-    </div>
+    <Link
+      href={`/security?month=${monthIndex}&year=${year}`}
+      className="block w-full rounded-full px-1 py-1 text-center text-[9.5px] font-bold transition hover:opacity-75"
+      style={year === 2024 ? { background: '#d6f5f5', color: '#1a7a7a' } : { background: '#d4f5c8', color: '#2f7a1f' }}
+      title={`Buka data kunjungan ${label}`}
+    >
+      {label}
+    </Link>
   )
 }
 

@@ -2,7 +2,7 @@
 'use client'
 
 // "Kartu Sedang Digunakan" for the ISM Admin's dashboard: the same live panel
-// the Lobby and Pos Security kiosks show — guest cards plus the cards out on
+// the Security and legacy lobby kiosks show — guest cards plus the cards out on
 // photo / special-area permits — with the way into either kiosk.
 
 import { useCallback, useEffect, useState } from 'react'
@@ -37,11 +37,8 @@ export function AdminActiveCards() {
     <section aria-label="Kartu sedang digunakan">
       <div className="mb-2 flex flex-wrap items-center justify-end gap-2">
         {error && <p className="mr-auto text-xs text-destructive">{error}</p>}
-        <Link href="/admin-lobby" className="inline-flex items-center gap-1 rounded-full border border-border bg-card px-3 py-1.5 text-xs font-semibold text-foreground hover:bg-secondary">
-          Buka Admin Lobby <ArrowUpRight className="size-3.5" />
-        </Link>
-        <Link href="/admin-pos-security" className="inline-flex items-center gap-1 rounded-full border border-border bg-card px-3 py-1.5 text-xs font-semibold text-foreground hover:bg-secondary">
-          Buka Pos Security <ArrowUpRight className="size-3.5" />
+        <Link href="/security" className="inline-flex items-center gap-1 rounded-full border border-border bg-card px-3 py-1.5 text-xs font-semibold text-foreground hover:bg-secondary">
+          Buka Security <ArrowUpRight className="size-3.5" />
         </Link>
       </div>
       <ActiveCardsWidget registrations={registrations} cardTypes={['visitor', 'vendor', 'supplier', 'special_area', 'photography', 'affiliate']} permitCards={permitCards} />

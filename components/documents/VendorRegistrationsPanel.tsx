@@ -117,7 +117,7 @@ function GuestDetailModal({ registration, onClose }: { registration: Registratio
             <div>
               <h3 className="text-sm font-bold">Detail Pendaftaran Tamu</h3>
               <p className="text-[11px] text-primary-foreground/75">
-                {isSecurity ? 'General Security Area (Pos Security)' : 'Business Security Area (Admin Lobby)'}
+                {isSecurity ? 'General Security Area' : 'Business Security Area'}
               </p>
             </div>
           </div>
@@ -339,7 +339,7 @@ export function VendorRegistrationsPanel({ isLoggedIn = false }: { isLoggedIn?: 
         r.full_name,
         r.pic_jai,
         r.company_remark,
-        stationOf(r) === 'security' ? 'Pos Security' : 'Lobby',
+        stationOf(r) === 'security' ? 'Security' : 'Lobby',
         lobbyStatusOf(r).label,
         r.current_card_type ? CARD_LABEL[r.current_card_type] : '',
         getBarcode(r) ?? '',
@@ -445,11 +445,11 @@ export function VendorRegistrationsPanel({ isLoggedIn = false }: { isLoggedIn?: 
                       Data Pendaftaran Supplier — General Security Area
                     </h3>
                     <span className="rounded-full bg-emerald-500/20 px-2.5 py-0.5 text-[10px] font-bold text-emerald-700 dark:text-emerald-300">
-                      Pos Security
+                      Security
                     </span>
                   </div>
                   <p className="text-xs text-muted-foreground">
-                    Data supplier &amp; vendor yang terdaftar dari Pos Security dengan filter bulan dan tahun
+                    Data supplier &amp; vendor yang terdaftar di Security dengan filter bulan dan tahun
                   </p>
                 </div>
               </div>
@@ -457,7 +457,7 @@ export function VendorRegistrationsPanel({ isLoggedIn = false }: { isLoggedIn?: 
               <div className="flex items-center gap-2">
                 {isLoggedIn && (
                   <Link
-                    href="/admin-pos-security"
+                    href="/security"
                     className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-card px-3 py-1.5 text-xs font-semibold text-foreground transition hover:bg-secondary"
                   >
                     <ExternalLink className="size-3.5" /> Buka Kiosk Security
@@ -596,7 +596,7 @@ export function VendorRegistrationsPanel({ isLoggedIn = false }: { isLoggedIn?: 
                   {!loading && securityRows.length === 0 && (
                     <tr>
                       <td colSpan={10} className="px-5 py-16 text-center text-sm text-muted-foreground">
-                        Belum ada data pendaftaran dari Pos Security.
+                        Belum ada data pendaftaran dari Security.
                       </td>
                     </tr>
                   )}
@@ -702,11 +702,11 @@ export function VendorRegistrationsPanel({ isLoggedIn = false }: { isLoggedIn?: 
                       Card Tabel Data — Business Security Area
                     </h3>
                     <span className="rounded-full bg-blue-500/20 px-2.5 py-0.5 text-[10px] font-bold text-blue-700 dark:text-blue-300">
-                      Admin Lobby
+                      Security
                     </span>
                   </div>
                   <p className="text-xs text-muted-foreground">
-                    Data pendaftaran tamu dan pengelolaan kartu dari Admin Lobby dengan filter bulan dan tahun
+                    Data pendaftaran tamu dan pengelolaan kartu di Security dengan filter bulan dan tahun
                   </p>
                 </div>
               </div>
@@ -714,10 +714,10 @@ export function VendorRegistrationsPanel({ isLoggedIn = false }: { isLoggedIn?: 
               <div className="flex items-center gap-2">
                 {isLoggedIn && (
                   <Link
-                    href="/admin-lobby"
+                    href="/security"
                     className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-card px-3 py-1.5 text-xs font-semibold text-foreground transition hover:bg-secondary"
                   >
-                    <ExternalLink className="size-3.5" /> Buka Kiosk Lobby
+                    <ExternalLink className="size-3.5" /> Buka Kiosk Security
                   </Link>
                 )}
                 <button
@@ -890,7 +890,7 @@ export function VendorRegistrationsPanel({ isLoggedIn = false }: { isLoggedIn?: 
                   {!loading && lobbyRows.length === 0 && (
                     <tr>
                       <td colSpan={10} className="px-5 py-16 text-center text-sm text-muted-foreground">
-                        Belum ada data pendaftaran dari Admin Lobby.
+                        Belum ada data pendaftaran dari Security.
                       </td>
                     </tr>
                   )}
