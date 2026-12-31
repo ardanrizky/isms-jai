@@ -16,7 +16,7 @@ import { API_BASE_PATH } from '@/lib/config'
 import { useEscapeClose } from '@/hooks/useEscapeClose'
 import type { PermitCard } from '@/components/kiosk/ActiveCardsWidget'
 import { CARD_BARCODE_FIELD, cardsChanged, inputClass, isRepeatScan, markScanned, type Registration } from '@/components/kiosk/kiosk-shared'
-import { formatReturnCardSince, type ScanHistoryEntry } from '@/lib/kiosk-scan-history'
+import { formatReturnCardSince } from '@/lib/kiosk-scan-history'
 
 type Entry = { ok: boolean; message: string; barcode: string; candidates?: Registration[] }
 
@@ -43,7 +43,6 @@ export function ReturnCardDialog({
   permitCards = [],
   onClose,
   onChanged,
-  onScanRecord,
 }: {
   station: 'lobby' | 'security'
   /** The guests as the page has them — the lists below follow as cards come back. */
@@ -52,7 +51,6 @@ export function ReturnCardDialog({
   permitCards?: PermitCard[]
   onClose: () => void
   onChanged: () => void
-  onScanRecord?: (entry: ScanHistoryEntry) => void
 }) {
   const [barcode, setBarcode] = useState('')
   const [busy, setBusy] = useState(false)
@@ -100,12 +98,11 @@ export function ReturnCardDialog({
         credentials: 'include',
         body: JSON.stringify({ barcode: code, station, mode: 'return', ...(id ? { id } : {}) }),
       })
-      const data = await res.json().catch(() => null) as { result?: string; message?: string; candidates?: Registration[]; scanRecord?: ScanHistoryEntry } | null
+      const data = await res.json().catch(() => null) as { result?: string; message?: string; candidates?: Registration[] } | null
       const done = data?.result === 'out' || data?.result === 'returned'
       setLog((current) => [{ ok: done, message: data?.message ?? 'Gagal memproses.', barcode: code, candidates: data?.result === 'choose' ? data.candidates : undefined }, ...current.filter((entry) => !(entry.candidates && entry.barcode === code))].slice(0, 12))
       if (done) {
         markScanned(code)
-        if (data?.scanRecord) onScanRecord?.(data.scanRecord)
         onChanged()
         cardsChanged()
       }

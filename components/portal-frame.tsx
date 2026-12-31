@@ -80,6 +80,7 @@ const PAGE_TITLES: Record<string, string> = {
   '/kelola-izin-area-special': 'Izin Area Special',
   '/kelola-kamera': 'Kelola Kamera',
   '/kelola-pic-approve': 'PIC Approver',
+  '/kelola-pic-tujuan': 'Daftar PIC & Tujuan Tamu',
   '/kelola-admin': 'Kelola Akun Admin',
   '/kelola-pengesahan': 'Approver Pengesahan',
   '/kelola-pernyataan-kebijakan': 'Pernyataan Kebijakan',
@@ -104,7 +105,7 @@ const OWN_HERO_PREFIXES = [
   '/ijin-masuk-alat-it', '/form-it-esign', '/registrasi-fingerprint',
   // Admin pages open with their own "Admin workspace" header or page heading.
   '/dashboard-admin', '/pengaturan', '/kelola-hero-slides', '/kelola-jadwal', '/kelola-departemen', '/kelola-permintaan-foto-video',
-  '/kelola-izin-area-special', '/kelola-kamera', '/kelola-pic-approve', '/kelola-admin', '/kelola-pengesahan',
+  '/kelola-izin-area-special', '/kelola-kamera', '/kelola-pic-approve', '/kelola-pic-tujuan', '/kelola-admin', '/kelola-pengesahan',
   '/kelola-pernyataan-kebijakan', '/kelola-smtp', '/kelola-tema', '/pratinjau-email', '/notifikasi', '/kelola-izin-alat-it', '/kelola-approver-it', '/section',
 ]
 

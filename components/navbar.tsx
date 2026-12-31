@@ -101,6 +101,7 @@ export function getAdminGroupsForRole(role?: string): AdminGroup[] {
         { href: '/dashboard-admin', label: 'Dashboard', hint: 'Ringkasan dokumen yang perlu ditindaklanjuti', icon: Gauge },
         { href: '/kelola-pernyataan-kebijakan', label: 'Policy Read Log', hint: 'Rekap & log pembacaan kebijakan ISMS', icon: ClipboardCheck },
         { href: '/security', label: 'Security', hint: 'Kiosk pendaftaran tamu & kartu Security', icon: ShieldCheck },
+        { href: '/kelola-pic-tujuan', label: 'Daftar PIC & Tujuan Tamu', hint: 'Master dropdown PIC JAI & Tujuan pada kiosk Security', icon: ClipboardCheck },
       ],
     },
     {

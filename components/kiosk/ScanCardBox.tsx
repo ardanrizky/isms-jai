@@ -7,7 +7,7 @@
 // cursor, so cards can be scanned one after another.
 
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { ArrowDownToLine, ArrowUpFromLine, History, Loader2, ScanLine, X } from 'lucide-react'
+import { ArrowDownToLine, ArrowUpFromLine, Loader2, ScanLine, X } from 'lucide-react'
 import { API_BASE_PATH } from '@/lib/config'
 import { SECURITY_CARD_LABEL, cardsChanged, formatTimeParts, inputClass, isRepeatScan, markScanned, type Registration } from '@/components/kiosk/kiosk-shared'
 import { buildRegistrationScanEntry, formatJakartaClockParts, type ScanHistoryEntry } from '@/lib/kiosk-scan-history'
@@ -27,15 +27,10 @@ type Outcome = {
   note?: string
 }
 
-function ClockCell({ value }: { value: string | null }) {
-  const parts = formatJakartaClockParts(value)
-  if (!parts) return <span className="text-xs text-muted-foreground">-</span>
-  return (
-    <div className="leading-tight">
-      <span className="block text-xs font-semibold tabular-nums text-foreground">{parts.time}</span>
-      <span className="block text-[10px] text-muted-foreground">{parts.date}</span>
-    </div>
-  )
+export type ExternalScanEvent = {
+  seq: number
+  entry: ScanHistoryEntry
+  message: string
 }
 
 export function ScanCardBox({
@@ -44,8 +39,7 @@ export function ScanCardBox({
   onSwap,
   registerOptions,
   focusKey = 0,
-  scanHistory = [],
-  onScanRecord,
+  incomingEvent = null,
 }: {
   station: 'lobby' | 'security'
   /** A guest's state changed — reload the list. */
@@ -56,10 +50,8 @@ export function ScanCardBox({
   registerOptions?: { label: string; kind?: string; onPick: (barcode: string) => void }[]
   /** Changes when the cursor should come back to the scan field (e.g. after a card swap in the detail panel). */
   focusKey?: number
-  /** Compact live history of card check-ins and check-outs (newest first). */
-  scanHistory?: ScanHistoryEntry[]
-  /** Called whenever a scan-in or scan-out updates a scan history record. */
-  onScanRecord?: (entry: ScanHistoryEntry) => void
+  /** Latest registration/action event triggered outside ScanCardBox (e.g. QuickCardModal submit). */
+  incomingEvent?: ExternalScanEvent | null
 }) {
   const [barcode, setBarcode] = useState('')
   const [busy, setBusy] = useState(false)
@@ -70,6 +62,18 @@ export function ScanCardBox({
   const inputRef = useRef<HTMLInputElement>(null)
   const refocus = () => window.setTimeout(() => inputRef.current?.focus(), 0)
   useEffect(() => { inputRef.current?.focus() }, [focusKey])
+
+  useEffect(() => {
+    if (!incomingEvent) return
+    const { entry, message } = incomingEvent
+    setOutcome({
+      tone: entry.direction === 'in' ? 'in' : 'out',
+      message,
+      at: entry.direction === 'in' ? entry.entryAt : entry.exitAt,
+      barcode: entry.cardNumber,
+      record: entry,
+    })
+  }, [incomingEvent])
 
   const scan = async (code: string, id?: number) => {
     busyRef.current = true
@@ -100,14 +104,12 @@ export function ScanCardBox({
       switch (data?.result) {
         case 'out':
           markScanned(code)
-          if (resolvedRecord) onScanRecord?.(resolvedRecord)
           setOutcome({ tone: 'out', message, at: data.registration?.exit_at ?? data.permit?.returned_at, barcode: code, record: resolvedRecord })
           onChanged()
           cardsChanged()
           break
         case 'returned':
           markScanned(code)
-          if (resolvedRecord) onScanRecord?.(resolvedRecord)
           setOutcome({ tone: 'out', message, at: new Date().toISOString(), barcode: code, record: resolvedRecord })
           onChanged()
           break
@@ -178,7 +180,6 @@ export function ScanCardBox({
       const record = data?.scanRecord ?? (data?.registration
         ? buildRegistrationScanEntry(data.registration, 'in', { cardType: guest.security_card_type, cardNumber: code })
         : buildRegistrationScanEntry({ ...guest, entry_at: new Date().toISOString() }, 'in', { cardType: guest.security_card_type, cardNumber: code }))
-      onScanRecord?.(record)
       setOutcome({
         tone: 'in',
         message: `Scan in — ${guest.full_name} (${guest.company_remark}) masuk dengan kartu ${SECURITY_CARD_LABEL[guest.security_card_type]} ${code}.`,
@@ -204,7 +205,7 @@ export function ScanCardBox({
   const at = formatTimeParts(outcome?.at ?? null)
 
   return (
-    <section aria-label="Scan kartu" className="mb-6 space-y-4">
+    <section aria-label="Scan kartu" className="mb-6">
       <div className="rounded-2xl border border-border bg-card p-5 shadow-sm">
         <div className="mb-2 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
           <p className="portal-eyebrow">Scan Kartu — Masuk / Keluar</p>
@@ -233,15 +234,17 @@ export function ScanCardBox({
                 {outcome.record ? (
                   <dl className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-[11px] opacity-90" data-testid="scan-record-details">
                     <div><dt className="inline font-semibold">Nama Perusahaan: </dt><dd className="inline">{outcome.record.companyName}</dd></div>
-                    <div><dt className="inline font-semibold">Nama Orang: </dt><dd className="inline">{outcome.record.guestName}</dd></div>
+                    <div>
+                      <dt className="inline font-semibold">Nama Orang: </dt>
+                      <dd className="inline">
+                        {outcome.record.guestName}
+                        {(outcome.record.companionCount ?? 0) > 0 && ` (+ ${outcome.record.companionCount} orang)`}
+                      </dd>
+                    </div>
                     <div><dt className="inline font-semibold">Nama Kartu: </dt><dd className="inline font-mono">{outcome.record.cardLabel}</dd></div>
-                    {outcome.record.direction === 'in' ? (
-                      <div><dt className="inline font-semibold">Jam Masuk: </dt><dd className="inline tabular-nums">{formatJakartaClockParts(outcome.record.entryAt)?.time ?? '-'}</dd></div>
-                    ) : (
-                      <>
-                        <div><dt className="inline font-semibold">Jam Masuk: </dt><dd className="inline tabular-nums">{formatJakartaClockParts(outcome.record.entryAt)?.time ?? '-'}</dd></div>
-                        <div><dt className="inline font-semibold">Jam Keluar: </dt><dd className="inline tabular-nums">{formatJakartaClockParts(outcome.record.exitAt)?.time ?? '-'}</dd></div>
-                      </>
+                    <div><dt className="inline font-semibold">Jam Masuk: </dt><dd className="inline tabular-nums">{formatJakartaClockParts(outcome.record.entryAt)?.time ?? '-'}</dd></div>
+                    {outcome.record.direction !== 'in' && (
+                      <div><dt className="inline font-semibold">Jam Keluar: </dt><dd className="inline tabular-nums">{formatJakartaClockParts(outcome.record.exitAt)?.time ?? '-'}</dd></div>
                     )}
                   </dl>
                 ) : (
@@ -288,60 +291,6 @@ export function ScanCardBox({
             )}
           </div>
         )}
-      </div>
-
-      {/* Compact live table of card scan ins and outs so Security doesn't need to scroll down */}
-      <div className="overflow-hidden rounded-2xl border border-border bg-card shadow-sm" data-testid="scan-history-table">
-        <div className="flex items-center justify-between gap-2 border-b border-border bg-secondary/40 px-5 py-3">
-          <div className="flex items-center gap-2">
-            <History className="size-4 text-muted-foreground" />
-            <p className="text-xs font-bold uppercase tracking-[0.12em] text-muted-foreground">Riwayat Scan Kartu</p>
-          </div>
-          <span className="rounded-full bg-card px-2.5 py-0.5 text-[11px] font-semibold text-muted-foreground border border-border">
-            {scanHistory.length} aktivitas terbaru
-          </span>
-        </div>
-        <div className="max-h-64 overflow-x-auto overflow-y-auto">
-          <table className="w-full table-auto text-sm">
-            <thead className="sticky top-0 z-10 bg-secondary/75 backdrop-blur-xs">
-              <tr>
-                {['Nama Perusahaan', 'Nama Orang', 'Nama Kartu', 'Jam Masuk'].map((head) => (
-                  <th key={head} className="whitespace-nowrap px-4 py-2.5 text-left text-[10px] font-bold uppercase tracking-[0.12em] text-muted-foreground">{head}</th>
-                ))}
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border">
-              {scanHistory.length === 0 ? (
-                <tr>
-                  <td colSpan={4} className="px-4 py-6 text-center text-xs text-muted-foreground">
-                    Belum ada riwayat scan kartu.
-                  </td>
-                </tr>
-              ) : (
-                scanHistory.map((entry, idx) => (
-                  <tr key={entry.id} className={idx % 2 ? 'bg-secondary/20' : ''}>
-                    <td className="px-4 py-2.5 text-xs font-medium text-foreground break-words">{entry.companyName}</td>
-                    <td className="px-4 py-2.5 text-xs font-semibold text-foreground break-words">
-                      <span>{entry.guestName}</span>
-                      {(entry.companionCount ?? 0) > 0 && (
-                        <span className="ml-1.5 inline-block rounded bg-secondary px-1.5 py-0.5 text-[10px] font-semibold text-muted-foreground">
-                          +{entry.companionCount} orang
-                        </span>
-                      )}
-                    </td>
-                    <td className="whitespace-nowrap px-4 py-2.5">
-                      <span className="inline-flex items-center gap-1 rounded border border-primary/20 bg-primary/10 px-2 py-0.5 font-mono text-[11px] font-semibold text-primary">
-                        <ScanLine className="size-3" />
-                        {entry.cardLabel}
-                      </span>
-                    </td>
-                    <td className="whitespace-nowrap px-4 py-2.5"><ClockCell value={entry.entryAt} /></td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
       </div>
     </section>
   )
