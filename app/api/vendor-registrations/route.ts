@@ -111,6 +111,7 @@ export async function GET(request: NextRequest) {
     const params = request.nextUrl.searchParams
     const stage = params.get('stage')
     const entryPath = params.get('entryPath')
+    const scanHistory = params.get('scanHistory') === '1'
     const sort = request.nextUrl.searchParams.get('sort') === 'oldest' ? 'ASC' : 'DESC'
     const station = params.get('station')
     const context = params.get('context')
@@ -132,6 +133,7 @@ export async function GET(request: NextRequest) {
       values.push(sectionScope.sectionId as number)
       conditions.push(`section_id = $${values.length}`)
     }
+    if (scanHistory) conditions.push(`(entry_at IS NOT NULL OR exit_at IS NOT NULL)`)
     if (stage) { values.push(stage); conditions.push(`stage = $${values.length}`) }
     if (entryPath) { values.push(entryPath); conditions.push(`entry_path = $${values.length}`) }
     if (station === 'lobby' || station === 'security') { values.push(station); conditions.push(`${stationSql} = $${values.length}`) }
@@ -146,13 +148,16 @@ export async function GET(request: NextRequest) {
       conditions.push(`(full_name ILIKE $${values.length} OR pic_jai ILIKE $${values.length} OR company_remark ILIKE $${values.length})`)
     }
     const whereClause = conditions.length ? `WHERE ${conditions.join(' AND ')}` : ''
+    const orderSql = scanHistory
+      ? `ORDER BY COALESCE(exit_at, entry_at) DESC, id DESC`
+      : `ORDER BY registered_at ${sort}`
 
     const result = hasPagination
       ? await query<VendorRegistrationRow>(
-          `SELECT ${SELECT_COLUMNS}, ${SECTION_LABEL_SQL} FROM vendor_registrations ${whereClause} ORDER BY registered_at ${sort} LIMIT $${values.length + 1} OFFSET $${values.length + 2}`,
+          `SELECT ${SELECT_COLUMNS}, ${SECTION_LABEL_SQL} FROM vendor_registrations ${whereClause} ${orderSql} LIMIT $${values.length + 1} OFFSET $${values.length + 2}`,
           [...values, limit, (page - 1) * limit]
         )
-      : await query<VendorRegistrationRow>(`SELECT ${SELECT_COLUMNS}, ${SECTION_LABEL_SQL} FROM vendor_registrations ${whereClause} ORDER BY registered_at ${sort}`, values)
+      : await query<VendorRegistrationRow>(`SELECT ${SELECT_COLUMNS}, ${SECTION_LABEL_SQL} FROM vendor_registrations ${whereClause} ${orderSql}`, values)
     const registrations = session
       ? result.rows
       : result.rows.map((row) => ({

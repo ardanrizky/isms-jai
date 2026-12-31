@@ -28,6 +28,7 @@ import { LOBBY_CARD_LABEL, lobbyCardKind, normalizeCardNo } from '@/lib/card-ran
 import { returnSpecialAreaCard } from '@/lib/special-area'
 import { returnPhotographyCard } from '@/lib/photo-card'
 import { ensureRegistrationIdsColumns } from '@/lib/registration-companions'
+import { buildRegistrationScanEntry, formatCardDisplayName, type ScanHistoryEntry } from '@/lib/kiosk-scan-history'
 
 const clock = (at: string) => new Date(at).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Jakarta' })
 
@@ -91,13 +92,20 @@ export async function POST(request: NextRequest) {
       if (holders.length === 1) {
         const guest = holders[0]
         if (guest.at_work_area) {
-          return NextResponse.json({ result: 'blocked', registration: guest, message: `${guest.full_name} masih memegang kartu kerja: kembalikan kartu kerjanya dulu, baru kartu Security bisa ditutup. (Kartu kerjanya hilang? Pakai "Tutup Manual" di daftar.)` }, { status: 409 })
+          return NextResponse.json({ result: 'blocked', registration: guest, message: `${guest.full_name} (${guest.company_remark}) masih memegang kartu kerja: kembalikan kartu kerjanya dulu, baru kartu Security bisa ditutup. (Kartu kerjanya hilang? Pakai "Tutup Manual" di daftar.)` }, { status: 409 })
         }
         const closed = await query<Row>(
           `UPDATE vendor_registrations SET stage = 'closed', current_card_type = NULL, at_work_area = false, exit_at = now()
            WHERE id = $1 AND stage = 'active' RETURNING ${SELECT_COLUMNS}`, [guest.id]
         )
-        return NextResponse.json({ result: 'out', registration: closed.rows[0] ?? guest, message: `Scan out: ${guest.full_name} keluar, kartu ${CARD_LABEL[guest.security_card_type]} dikembalikan.` })
+        const updated = closed.rows[0] ?? guest
+        const scanRecord = buildRegistrationScanEntry(updated, 'out', { cardType: guest.security_card_type, cardNumber: barcode })
+        return NextResponse.json({
+          result: 'out',
+          registration: updated,
+          scanRecord,
+          message: `Scan out: ${guest.full_name} (${guest.company_remark}) keluar, kartu ${CARD_LABEL[guest.security_card_type]} ${barcode} dikembalikan.`,
+        })
       }
       // A guest holding a work-area card while its Security card is still out: take the work card back.
       const workHolders = await query<Row>(
@@ -113,14 +121,22 @@ export async function POST(request: NextRequest) {
       )
       if (workHolders.rows.length > 0) {
         const guest = workHolders.rows[0]
-        const card = CARD_LABEL[guest.current_card_type as CardType]
+        const cardType = guest.current_card_type as CardType
+        const card = CARD_LABEL[cardType]
         const column = `${guest.security_card_type}_card_barcode`
         const back = await query<Row>(
           `UPDATE vendor_registrations
            SET current_card_type = security_card_type, ${column} = security_card_barcode, at_work_area = false
            WHERE id = $1 AND stage = 'active' RETURNING ${SELECT_COLUMNS}`, [guest.id]
         )
-        return NextResponse.json({ result: 'returned', registration: back.rows[0] ?? guest, message: `Scan out: kartu ${card} dari ${guest.full_name} diterima. Tamu kembali memegang kartu ${CARD_LABEL[guest.security_card_type]} Security.` })
+        const updated = back.rows[0] ?? guest
+        const scanRecord = buildRegistrationScanEntry(updated, 'returned', { cardType, cardNumber: barcode })
+        return NextResponse.json({
+          result: 'returned',
+          registration: updated,
+          scanRecord,
+          message: `Scan out: kartu ${card} ${barcode} dari ${guest.full_name} (${guest.company_remark}) diterima. Tamu kembali memegang kartu ${CARD_LABEL[guest.security_card_type]} Security.`,
+        })
       }
       // Direct cards issued from the Security quick-register buttons are returned here too.
       const directHolders = await query<Row>(
@@ -136,12 +152,20 @@ export async function POST(request: NextRequest) {
       )
       if (directHolders.rows.length > 0) {
         const guest = directHolders.rows[0]
-        const card = CARD_LABEL[guest.current_card_type as CardType]
+        const cardType = guest.current_card_type as CardType
+        const card = CARD_LABEL[cardType]
         const closed = await query<Row>(
           `UPDATE vendor_registrations SET stage = 'closed', current_card_type = NULL, exit_at = now()
            WHERE id = $1 AND stage = 'active' RETURNING ${SELECT_COLUMNS}`, [guest.id]
         )
-        return NextResponse.json({ result: 'out', registration: closed.rows[0] ?? guest, message: `Scan out: ${guest.full_name} keluar, kartu ${card} dikembalikan.` })
+        const updated = closed.rows[0] ?? guest
+        const scanRecord = buildRegistrationScanEntry(updated, 'out', { cardType, cardNumber: barcode })
+        return NextResponse.json({
+          result: 'out',
+          registration: updated,
+          scanRecord,
+          message: `Scan out: ${guest.full_name} (${guest.company_remark}) keluar, kartu ${card} ${barcode} dikembalikan.`,
+        })
       }
       // A companion holding a Security card coming back
       const compHolders = await query<{
@@ -150,9 +174,11 @@ export async function POST(request: NextRequest) {
         card_barcode: string
         registration_id: number
         full_name: string
+        company_remark: string
+        entry_at: string | null
         security_card_type: SecurityCardType
       }>(
-        `SELECT c.id AS comp_id, c.name, c.card_barcode, c.registration_id, vr.full_name, vr.security_card_type
+        `SELECT c.id AS comp_id, c.name, c.card_barcode, c.registration_id, vr.full_name, vr.company_remark, vr.entry_at, vr.security_card_type
          FROM registration_ids c
          JOIN vendor_registrations vr ON vr.id = c.registration_id
          WHERE vr.stage = 'active' AND vr.entry_path = 'security'
@@ -163,21 +189,72 @@ export async function POST(request: NextRequest) {
       )
       if (compHolders.rows.length > 0) {
         const comp = compHolders.rows[0]
-        await query('UPDATE registration_ids SET returned_at = now() WHERE id = $1', [comp.comp_id])
+        const returned = await query<{ returned_at: string }>('UPDATE registration_ids SET returned_at = now() WHERE id = $1 RETURNING returned_at', [comp.comp_id])
+        const exitAt = returned.rows[0]?.returned_at ?? new Date().toISOString()
+        const scanRecord: ScanHistoryEntry = {
+          id: `comp-${comp.comp_id}`,
+          registrationId: comp.registration_id,
+          companyName: comp.company_remark || '-',
+          guestName: `${comp.name} (rombongan ${comp.full_name})`,
+          cardLabel: formatCardDisplayName(comp.security_card_type, comp.card_barcode),
+          cardType: comp.security_card_type,
+          cardNumber: comp.card_barcode,
+          entryAt: comp.entry_at,
+          exitAt,
+          direction: 'out',
+          activityAt: exitAt,
+        }
         return NextResponse.json({
           result: 'out',
-          message: `Scan out: kartu Security ${barcode} dari anggota rombongan ${comp.name} (${comp.full_name}) dikembalikan.`
+          scanRecord,
+          message: `Scan out: kartu Security ${barcode} dari anggota rombongan ${comp.name} (${comp.company_remark}) dikembalikan.`
         })
       }
       // A Special Area ID card coming back: the permit's exit time becomes now.
       const areaReturn = await returnSpecialAreaCard(barcode, session.username)
       if (areaReturn) {
-        return NextResponse.json({ result: 'out', permit: areaReturn, message: `Scan out: kartu Special Area ${barcode} dari ${areaReturn.requester_name} dikembalikan. Jam keluar tercatat ${clock(areaReturn.to_at)}.` })
+        const exitAt = areaReturn.returned_at ?? areaReturn.to_at
+        const scanRecord: ScanHistoryEntry = {
+          id: `sa-${areaReturn.id}-${barcode}`,
+          companyName: areaReturn.org_company || '-',
+          guestName: areaReturn.requester_name,
+          cardLabel: formatCardDisplayName('special_area', barcode),
+          cardType: 'special_area',
+          cardNumber: barcode,
+          entryAt: areaReturn.from_at,
+          exitAt,
+          direction: 'out',
+          activityAt: exitAt,
+        }
+        return NextResponse.json({
+          result: 'out',
+          permit: areaReturn,
+          scanRecord,
+          message: `Scan out: kartu Special Area ${barcode} dari ${areaReturn.requester_name} (${areaReturn.org_company}) dikembalikan. Jam keluar tercatat ${clock(areaReturn.to_at)}.`,
+        })
       }
       // A Photography ID card coming back: the permit's exit time becomes now.
       const photoReturn = await returnPhotographyCard(barcode, session.username)
       if (photoReturn) {
-        return NextResponse.json({ result: 'out', photo: photoReturn, message: `Scan out: kartu Photography ${barcode} dari ${photoReturn.requester_name} dikembalikan. Jam selesai tercatat ${clock(photoReturn.to_at)}.` })
+        const exitAt = photoReturn.to_at
+        const scanRecord: ScanHistoryEntry = {
+          id: `photo-${photoReturn.id}-${barcode}`,
+          companyName: photoReturn.dept_or_company || '-',
+          guestName: photoReturn.requester_name,
+          cardLabel: formatCardDisplayName('photography', barcode),
+          cardType: 'photography',
+          cardNumber: barcode,
+          entryAt: photoReturn.from_at,
+          exitAt,
+          direction: 'out',
+          activityAt: exitAt,
+        }
+        return NextResponse.json({
+          result: 'out',
+          photo: photoReturn,
+          scanRecord,
+          message: `Scan out: kartu Photography ${barcode} dari ${photoReturn.requester_name} (${photoReturn.dept_or_company}) dikembalikan. Jam selesai tercatat ${clock(photoReturn.to_at)}.`,
+        })
       }
       // "Pengembalian Kartu ID": this window only takes cards back — it never hands one out.
       if (body.mode === 'return') {
@@ -198,7 +275,8 @@ export async function POST(request: NextRequest) {
     if (holders.length > 1) return NextResponse.json({ result: 'choose', candidates: holders, message: 'Nomor ini dipakai di lebih dari satu jenis kartu: pilih tamunya.' })
     if (holders.length === 1) {
       const guest = holders[0]
-      const card = CARD_LABEL[guest.current_card_type as CardType]
+      const cardType = guest.current_card_type as CardType
+      const card = CARD_LABEL[cardType]
       if (guest.entry_path === 'security') {
         // back on the Security card; the visit is closed at Security
         const column = `${guest.security_card_type}_card_barcode`
@@ -207,23 +285,73 @@ export async function POST(request: NextRequest) {
            SET current_card_type = security_card_type, ${column} = security_card_barcode, at_work_area = false
            WHERE id = $1 AND stage = 'active' RETURNING ${SELECT_COLUMNS}`, [guest.id]
         )
-        return NextResponse.json({ result: 'returned', registration: back.rows[0] ?? guest, message: `Scan out: kartu ${card} Lobby dari ${guest.full_name} diterima. Tamu kembali memegang kartu ${CARD_LABEL[guest.security_card_type]} Security.` })
+        const updated = back.rows[0] ?? guest
+        const scanRecord = buildRegistrationScanEntry(updated, 'returned', { cardType, cardNumber: barcode })
+        return NextResponse.json({
+          result: 'returned',
+          registration: updated,
+          scanRecord,
+          message: `Scan out: kartu ${card} ${barcode} Lobby dari ${guest.full_name} (${guest.company_remark}) diterima. Tamu kembali memegang kartu ${CARD_LABEL[guest.security_card_type]} Security.`,
+        })
       }
       const closed = await query<Row>(
         `UPDATE vendor_registrations SET stage = 'closed', current_card_type = NULL, exit_at = now()
          WHERE id = $1 AND stage = 'active' RETURNING ${SELECT_COLUMNS}`, [guest.id]
       )
-      return NextResponse.json({ result: 'out', registration: closed.rows[0] ?? guest, message: `Scan out: ${guest.full_name} keluar, kartu ${card} dikembalikan.` })
+      const updated = closed.rows[0] ?? guest
+      const scanRecord = buildRegistrationScanEntry(updated, 'out', { cardType, cardNumber: barcode })
+      return NextResponse.json({
+        result: 'out',
+        registration: updated,
+        scanRecord,
+        message: `Scan out: ${guest.full_name} (${guest.company_remark}) keluar, kartu ${card} ${barcode} dikembalikan.`,
+      })
     }
     // A Special Area ID card coming back: the permit's exit time becomes now.
     const areaReturn = await returnSpecialAreaCard(barcode, session.username)
     if (areaReturn) {
-      return NextResponse.json({ result: 'out', permit: areaReturn, message: `Scan out: kartu Special Area ${barcode} dari ${areaReturn.requester_name} dikembalikan. Jam keluar tercatat ${clock(areaReturn.to_at)}.` })
+      const exitAt = areaReturn.returned_at ?? areaReturn.to_at
+      const scanRecord: ScanHistoryEntry = {
+        id: `sa-${areaReturn.id}-${barcode}`,
+        companyName: areaReturn.org_company || '-',
+        guestName: areaReturn.requester_name,
+        cardLabel: formatCardDisplayName('special_area', barcode),
+        cardType: 'special_area',
+        cardNumber: barcode,
+        entryAt: areaReturn.from_at,
+        exitAt,
+        direction: 'out',
+        activityAt: exitAt,
+      }
+      return NextResponse.json({
+        result: 'out',
+        permit: areaReturn,
+        scanRecord,
+        message: `Scan out: kartu Special Area ${barcode} dari ${areaReturn.requester_name} (${areaReturn.org_company}) dikembalikan. Jam keluar tercatat ${clock(areaReturn.to_at)}.`,
+      })
     }
     // A Photography ID card coming back: the permit's exit time becomes now.
     const photoReturn = await returnPhotographyCard(barcode, session.username)
     if (photoReturn) {
-      return NextResponse.json({ result: 'out', photo: photoReturn, message: `Scan out: kartu Photography ${barcode} dari ${photoReturn.requester_name} dikembalikan. Jam selesai tercatat ${clock(photoReturn.to_at)}.` })
+      const exitAt = photoReturn.to_at
+      const scanRecord: ScanHistoryEntry = {
+        id: `photo-${photoReturn.id}-${barcode}`,
+        companyName: photoReturn.dept_or_company || '-',
+        guestName: photoReturn.requester_name,
+        cardLabel: formatCardDisplayName('photography', barcode),
+        cardType: 'photography',
+        cardNumber: barcode,
+        entryAt: photoReturn.from_at,
+        exitAt,
+        direction: 'out',
+        activityAt: exitAt,
+      }
+      return NextResponse.json({
+        result: 'out',
+        photo: photoReturn,
+        scanRecord,
+        message: `Scan out: kartu Photography ${barcode} dari ${photoReturn.requester_name} (${photoReturn.dept_or_company}) dikembalikan. Jam selesai tercatat ${clock(photoReturn.to_at)}.`,
+      })
     }
     // "Pengembalian Kartu ID": this window only takes Lobby cards back — it never starts a swap.
     if (body.mode === 'return') {

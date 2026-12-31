@@ -24,6 +24,7 @@ import { ClearFieldButton, CompanionsField, CompanyHistoryAlert, DuplicateIdPopu
 import { downloadExcel } from '@/lib/excel-export'
 import { MONTH_LABELS } from '@/lib/period-filter'
 import { CARD_BARCODE_FIELD, SECURITY_CARD_LABEL, formatDateTime, formatTimeParts, holdsSecurityCard, isRepeatScan, markScanned, inputClass, labelClass, useKioskAutoRefresh, usePermitCards, type Registration } from '@/components/kiosk/kiosk-shared'
+import { buildRegistrationScanEntry, mergeRegistrationHistory, SECURITY_REGISTRATION_CONTEXTS, upsertScanHistory, type ScanHistoryEntry, type SecurityRegistrationContext } from '@/lib/kiosk-scan-history'
 
 // A card the Lobby takes back: the two it swaps into (Visitor, Vendor) and, on
 // older rows, a Special Area or Photography card.
@@ -73,14 +74,8 @@ const QUICK_CARD_ICON: Record<QuickCardType, typeof UserPlus> = {
   supplier: Truck,
 }
 
-type RegistrationContext = 'all' | 'lobby' | 'waiting_security' | 'holding_lobby' | 'closed'
-const REGISTRATION_CONTEXTS: { value: RegistrationContext; label: string }[] = [
-  { value: 'all', label: 'Semua' },
-  { value: 'lobby', label: 'Pendaftaran Lobby' },
-  { value: 'waiting_security', label: 'Menunggu dari Security' },
-  { value: 'holding_lobby', label: 'Sedang memakai kartu Lobby' },
-  { value: 'closed', label: 'Kunjungan selesai' },
-]
+type RegistrationContext = SecurityRegistrationContext
+const REGISTRATION_CONTEXTS = SECURITY_REGISTRATION_CONTEXTS
 
 const STAGE_BADGE: Record<string, string> = {
   pending_approval: 'bg-[#fff3d6] text-[#8a6100]',
@@ -111,7 +106,7 @@ function statusOf(r: Registration): { key: string; label: string } {
   return { key: 'visitor', label: 'Kartu Visitor' }
 }
 
-function QuickCardModal({ cardType, station, initialBarcode = '', onClose, onSaved }: { cardType: QuickCardType; station: 'lobby' | 'security'; initialBarcode?: string; onClose: () => void; onSaved: () => void }) {
+function QuickCardModal({ cardType, station, initialBarcode = '', onClose, onSaved }: { cardType: QuickCardType; station: 'lobby' | 'security'; initialBarcode?: string; onClose: () => void; onSaved: (registration?: Registration) => void }) {
   const [fullName, setFullName] = useState('')
   const [mainIdType, setMainIdType] = useState<IdType>('ktp')
   const [mainIdNo, setMainIdNo] = useState('')
@@ -448,7 +443,7 @@ function QuickCardModal({ cardType, station, initialBarcode = '', onClose, onSav
       })
       const data = await res.json().catch(() => null)
       if (!res.ok) { setError(data?.message ?? 'Gagal menyimpan.'); return }
-      onSaved()
+      onSaved(data?.registration)
       onClose()
     } catch {
       setError('Tidak dapat menghubungi server.')
@@ -867,7 +862,7 @@ function QuickCardModal({ cardType, station, initialBarcode = '', onClose, onSav
   )
 }
 
-function DetailPanel({ registration, onClose, onChanged }: { registration: Registration; onClose: () => void; onChanged: () => void }) {
+function DetailPanel({ registration, onClose, onChanged }: { registration: Registration; onClose: () => void; onChanged: (entry?: ScanHistoryEntry) => void }) {
   const [barcode, setBarcode] = useState('')
   const fromSecurity = holdsSecurityCard(registration)
   // A guest the Lobby registered itself with a Visitor card can only move on to a Vendor card.
@@ -925,7 +920,7 @@ function DetailPanel({ registration, onClose, onChanged }: { registration: Regis
       const data = await res.json().catch(() => null)
       if (!res.ok) { setError(data?.message ?? 'Gagal memproses.'); return }
       markScanned(code)
-      onChanged()
+      onChanged(data?.scanRecord)
       onClose()
     } catch {
       setError('Tidak dapat menghubungi server.')
@@ -1316,6 +1311,10 @@ export function LobbyView({ station = 'lobby' }: { station?: 'lobby' | 'security
   // The table is paginated, but the card-return dialogs must still show every
   // card currently out, regardless of the selected table page or filter.
   const [activeRegistrations, setActiveRegistrations] = useState<Registration[]>([])
+  const [scanHistory, setScanHistory] = useState<ScanHistoryEntry[]>([])
+  const handleScanRecord = useCallback((entry: ScanHistoryEntry) => {
+    setScanHistory((prev) => upsertScanHistory(prev, entry))
+  }, [])
   const [loading, setLoading] = useState(true)
   const [listError, setListError] = useState<string | null>(null)
   const [selected, setSelected] = useState<Registration | null>(null)
@@ -1377,15 +1376,20 @@ export function LobbyView({ station = 'lobby' }: { station?: 'lobby' | 'security
       if (filterMonth) params.set('month', filterMonth)
       if (filterYear) params.set('year', filterYear)
       if (tableQuery.trim()) params.set('query', tableQuery.trim())
-      const [res, activeRes] = await Promise.all([
+      const [res, activeRes, historyRes] = await Promise.all([
         fetch(`${API_BASE_PATH}/api/vendor-registrations?${params}`, { cache: 'no-store', credentials: 'include' }),
         fetch(`${API_BASE_PATH}/api/vendor-registrations?stage=active&sort=newest`, { cache: 'no-store', credentials: 'include' }),
+        fetch(`${API_BASE_PATH}/api/vendor-registrations?scanHistory=1&limit=25`, { cache: 'no-store', credentials: 'include' }),
       ])
       const data = await res.json()
       if (!res.ok) throw new Error(data.message)
       if (activeRes.ok) {
         const activeData = await activeRes.json()
         setActiveRegistrations(activeData.registrations ?? [])
+      }
+      if (historyRes.ok) {
+        const historyData = await historyRes.json()
+        setScanHistory((prev) => mergeRegistrationHistory(prev, historyData.registrations ?? []))
       }
       const fresh: Registration[] = data.registrations ?? []
       setRegistrations(fresh)
@@ -1587,13 +1591,23 @@ export function LobbyView({ station = 'lobby' }: { station?: 'lobby' | 'security
         <ScanCardBox
           station={station}
           focusKey={scanFocusKey}
+          scanHistory={scanHistory}
+          onScanRecord={handleScanRecord}
           onChanged={load}
           onSwap={setSelected}
           registerOptions={QUICK_REGISTER_TYPES.map((type) => ({ label: `Daftarkan ${QUICK_CARD_LABEL[type]}`, kind: type, onPick: (code: string) => { setQuickCardBarcode(code); setQuickCardOpen(type) } }))}
         />
         {selected && (
           <div ref={detailRef} className="mb-6 scroll-mt-4">
-            <DetailPanel registration={selected} onClose={() => { setSelected(null); setScanFocusKey((key) => key + 1) }} onChanged={() => { load(); setScanFocusKey((key) => key + 1) }} />
+            <DetailPanel
+              registration={selected}
+              onClose={() => { setSelected(null); setScanFocusKey((key) => key + 1) }}
+              onChanged={(entry) => {
+                if (entry) handleScanRecord(entry)
+                load()
+                setScanFocusKey((key) => key + 1)
+              }}
+            />
           </div>
         )}
         {/* The guest list right under the scan box; the cards in use at the bottom. */}
@@ -1954,8 +1968,21 @@ export function LobbyView({ station = 'lobby' }: { station?: 'lobby' | 'security
         </section>
       </main>
 
-      {returnOpen && <ReturnCardDialog station={station} registrations={activeRegistrations} permitCards={permitCards} onClose={() => { setReturnOpen(false); setScanFocusKey((key) => key + 1) }} onChanged={load} />}
-      {quickCardOpen && <QuickCardModal cardType={quickCardOpen} station={station} initialBarcode={quickCardBarcode} onClose={() => { setQuickCardOpen(null); setScanFocusKey((key) => key + 1) }} onSaved={load} />}
+      {returnOpen && <ReturnCardDialog station={station} registrations={activeRegistrations} permitCards={permitCards} onClose={() => { setReturnOpen(false); setScanFocusKey((key) => key + 1) }} onChanged={load} onScanRecord={handleScanRecord} />}
+      {quickCardOpen && (
+        <QuickCardModal
+          cardType={quickCardOpen}
+          station={station}
+          initialBarcode={quickCardBarcode}
+          onClose={() => { setQuickCardOpen(null); setScanFocusKey((key) => key + 1) }}
+          onSaved={(reg) => {
+            if (reg && (reg.entry_at || reg.exit_at)) {
+              handleScanRecord(buildRegistrationScanEntry(reg, 'in'))
+            }
+            load()
+          }}
+        />
+      )}
       {passwordModalOpen && <ChangePasswordModal onClose={() => setPasswordModalOpen(false)} />}
       <ConfirmDialog
         open={!!pendingDelete}

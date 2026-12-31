@@ -5,6 +5,7 @@ import { parseVisitDate } from '@/lib/visit-date'
 import { COMPANIONS_SQL, parseCompanions, replaceCompanions, type Companion } from '@/lib/registration-companions'
 import { logActivity } from '@/lib/activity-log'
 import { lobbyCardProblem, normalizeCardNo } from '@/lib/card-ranges'
+import { buildRegistrationScanEntry } from '@/lib/kiosk-scan-history'
 
 type EntryPath = 'security' | 'lobby_affiliate'
 type Stage = 'pending_approval' | 'active' | 'closed'
@@ -222,7 +223,11 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
            WHERE id = $3 RETURNING ${SELECT_COLUMNS}`,
           [barcode, cardType, id]
         )
-        return NextResponse.json({ registration: result.rows[0] })
+        const updated = result.rows[0]
+        return NextResponse.json({
+          registration: updated,
+          scanRecord: buildRegistrationScanEntry(updated, 'in', { cardType, cardNumber: barcode }),
+        })
       }
 
       case 'swapToWorkArea': {
@@ -249,7 +254,11 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
            WHERE id = $3 RETURNING ${SELECT_COLUMNS}`,
           [barcode, body.cardType, id, fromSecurity]
         )
-        return NextResponse.json({ registration: result.rows[0] })
+        const updated = result.rows[0]
+        return NextResponse.json({
+          registration: updated,
+          scanRecord: buildRegistrationScanEntry(updated, 'in', { cardType: body.cardType, cardNumber: barcode }),
+        })
       }
 
       case 'returnWorkArea': {
@@ -277,7 +286,11 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
               `UPDATE vendor_registrations SET stage = 'closed', current_card_type = NULL, exit_at = now() WHERE id = $1 RETURNING ${SELECT_COLUMNS}`,
               [id]
             )
-        return NextResponse.json({ registration: result.rows[0] })
+        const updated = result.rows[0]
+        return NextResponse.json({
+          registration: updated,
+          scanRecord: buildRegistrationScanEntry(updated, row.entry_path === 'security' ? 'returned' : 'out', { cardType, cardNumber: barcode }),
+        })
       }
 
       case 'close': {
@@ -294,7 +307,11 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
           `UPDATE vendor_registrations SET stage = 'closed', current_card_type = NULL, at_work_area = false, exit_at = now() WHERE id = $1 RETURNING ${SELECT_COLUMNS}`,
           [id]
         )
-        return NextResponse.json({ registration: result.rows[0] })
+        const updated = result.rows[0]
+        return NextResponse.json({
+          registration: updated,
+          scanRecord: buildRegistrationScanEntry(updated, 'out', { cardType: row.security_card_type, cardNumber: barcode }),
+        })
       }
 
       // Closes a registration whose CURRENT card (whichever type it is) was
@@ -314,7 +331,11 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
           `UPDATE vendor_registrations SET stage = 'closed', current_card_type = NULL, exit_at = now() WHERE id = $1 RETURNING ${SELECT_COLUMNS}`,
           [id]
         )
-        return NextResponse.json({ registration: result.rows[0] })
+        const updated = result.rows[0]
+        return NextResponse.json({
+          registration: updated,
+          scanRecord: buildRegistrationScanEntry(updated, 'out', { cardType, cardNumber: barcode }),
+        })
       }
 
       // "Tutup Manual": the card can't be scanned back (lost, the guest left
