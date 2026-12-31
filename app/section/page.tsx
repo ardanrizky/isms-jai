@@ -10,6 +10,7 @@ import { API_BASE_PATH } from '@/lib/config'
 import { inputClass, labelClass, type Registration } from '@/components/kiosk/kiosk-shared'
 import { CompanionsField, VisitDateField, formatVisitDate, type CompanionInput } from '@/components/kiosk/guest-form-fields'
 import { todayVisitDate } from '@/lib/visit-date'
+import { homePathForRole } from '@/lib/role-home'
 
 type GuestType = 'visitor' | 'vendor' | 'affiliate'
 const GUEST_TYPES: { value: GuestType; label: string }[] = [
@@ -47,6 +48,7 @@ function SectionContent() {
 
   useEffect(() => {
     if (!isLoading && !sessionUser) router.replace('/login?next=/section')
+    else if (sessionUser && sessionUser.role !== 'section') router.replace(homePathForRole(sessionUser.role))
   }, [isLoading, sessionUser, router])
 
   const load = useCallback(async (silent = false) => {
@@ -126,11 +128,11 @@ function SectionContent() {
     }
   }
 
-  if (isLoading) return <div className="grid min-h-[50vh] place-items-center text-sm text-muted-foreground">Memuat...</div>
-  if (!adminUser) return null
-  if (adminUser.role !== 'section') {
-    return <div className="grid min-h-[50vh] place-items-center text-sm text-muted-foreground">Akun tidak memiliki akses ke halaman Section.</div>
+  if (isLoading || (sessionUser && sessionUser.role !== 'section')) {
+    return <div className="grid min-h-[50vh] place-items-center text-sm text-muted-foreground">Memuat...</div>
   }
+  if (!adminUser) return null
+  if (adminUser.role !== 'section') return null
 
   return (
     <div className="space-y-6">
