@@ -10,6 +10,27 @@ Update file ini setiap task selesai atau ada perubahan status.
 - Label final: **Security** (bukan "Admin Security").
 - Data kunjungan lama tetap utuh; jangan hapus tabel/migrasi lama.
 
+## Daftar 13 item proyek (pembagian 2026-12-30)
+
+Randi mengerjakan item 1-6. Ardan mengerjakan item 7-13.
+Jangan eksekusi item lanjutan tanpa instruksi Randi.
+
+| # | Item | Pemilik | Status | Catatan |
+|---|---|---|---|---|
+| 1 | Daftar Tamu Vendor: hapus batas rombongan, lebarkan form | Randi | Selesai | `5d3519d`, `fc02b0e` |
+| 2 | Autocomplete histori tamu utama/rombongan/perusahaan + alert rombongan lama | Randi | Selesai | `0463314`, `92504a3`; alert semua perusahaan, autofill hanya jika ada rombongan, NIK ikut saat ganti nama |
+| 3 | Peringatan data duplikat (nama/NIK/nomor unik) | Randi | Review | Peringatan live dalam satu formulir (tamu utama vs rombongan / antar-rombongan); submit diblokir jika duplikat; belum ada pengecekan lintas histori DB |
+| 4 | Tanggal otomatis hari ini | Randi | Belum mulai | |
+| 5 | Jenis kartu identitas tambahan (mis. ID Card Perusahaan) | Randi | Belum mulai | Perlu cek constraint jenis ID |
+| 6 | Hapus menu Panggil Record | Randi | Belum mulai | |
+| 7 | Navigasi pengambilan kartu ID: info jam masuk | Ardan | Belum diverifikasi | |
+| 8 | Tabel riwayat scan kartu di bawah scan kartu | Ardan | Belum diverifikasi | Perlu keputusan sumber data tabel |
+| 9 | Field nopol kendaraan opsional | Ardan | Belum diverifikasi | |
+| 10 | Dropdown Tujuan & PIC + opsi Others | Ardan | Belum diverifikasi | Perlu sumber data awal pilihan |
+| 11 | Kelola daftar PIC manual oleh Admin ISMS | Ardan | Belum diverifikasi | |
+| 12 | Ganti istilah Admin Security -> Security + menu Daftarkan Supplier | Ardan | Belum diverifikasi | |
+| 13 | Hapus bagian Lobby (Pendaftaran Lobby, Menunggu dari Security, Sedang Memakai Kartu Lobby, dll) | Ardan | Belum diverifikasi | |
+
 ## Status task
 
 | # | Task | File | Status | Pemilik | Mulai | Selesai | Catatan |

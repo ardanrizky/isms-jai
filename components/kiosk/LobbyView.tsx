@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
+import { Fragment, useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
 import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
 import { Briefcase, Camera, Check, Download, KeyRound, LogOut, Pencil, ListChecks, RotateCcw, ScanLine, ShieldAlert, ShieldCheck, Search, Sparkles, Trash2, Undo2, UserPlus, X } from 'lucide-react'
@@ -20,7 +20,7 @@ import { ChangePasswordModal } from '@/components/change-password-modal'
 import { PhotoVideoRequestsPanel } from '@/components/kiosk/PhotoVideoRequestsPanel'
 import { SpecialAreaRequestsPanel } from '@/components/kiosk/SpecialAreaRequestsPanel'
 import { Pagination } from '@/components/pagination'
-import { CompanionsField, CompanyHistoryAlert, IdStatusBadge, ScheduledGuestsBanner, detectIdType, extractIdNumber, formatIdCardValue, formatVisitDate, historyToCompanionInputs, idStatusText, toCompanionInputs, validateGuestId, type CompanionInput, type IdType } from '@/components/kiosk/guest-form-fields'
+import { ClearFieldButton, CompanionsField, CompanyHistoryAlert, DuplicateIdPopup, GuestDuplicateAlert, IdStatusBadge, ScheduledGuestsBanner, detectIdType, extractIdNumber, findGuestDuplicateDetails, formatIdCardValue, formatVisitDate, historyToCompanionInputs, idStatusText, toCompanionInputs, validateGuestId, type CompanionInput, type IdType } from '@/components/kiosk/guest-form-fields'
 import { downloadExcel } from '@/lib/excel-export'
 import { MONTH_LABELS } from '@/lib/period-filter'
 import { CARD_BARCODE_FIELD, SECURITY_CARD_LABEL, formatDateTime, formatTimeParts, holdsSecurityCard, isRepeatScan, markScanned, stationOf, inputClass, labelClass, useKioskAutoRefresh, usePermitCards, type Registration } from '@/components/kiosk/kiosk-shared'
@@ -203,6 +203,18 @@ function QuickCardModal({ cardType, station, initialBarcode = '', onClose, onSav
     ? companionSuggestions
     : (companyInfo?.companions ?? []).map((c) => ({ name: c.name, id_no: c.id_no, company_remark: companyInfo?.name ?? '', visits: companyInfo?.visits ?? 0 }))
   const showCompanyAlert = Boolean(companyInfo) && dismissedCompanyRef.current !== companyInfo?.name.toLowerCase()
+  const duplicateDetails = findGuestDuplicateDetails(
+    { name: fullName, idType: mainIdType, idNo: isAffiliate ? '' : mainIdNo },
+    companions
+  )
+  const hasDuplicate = duplicateDetails.length > 0
+  const idDuplicateWarnings = duplicateDetails.filter((d) => d.sameId).map((d) => d.message)
+  const [showDuplicateIdPopup, setShowDuplicateIdPopup] = useState(false)
+  useEffect(() => {
+    if (idDuplicateWarnings.length === 0) setShowDuplicateIdPopup(false)
+  }, [idDuplicateWarnings.length])
+  const warningsForEntry = (entryIndex: number) =>
+    duplicateDetails.filter((d) => d.entryIndex === entryIndex).map((d) => d.message)
   const label = QUICK_CARD_LABEL[cardType]
   // At the Lobby each kind of card has its own numbers (lib/card-ranges.ts).
   const cardProblem = station === 'lobby' && barcode.trim() ? lobbyCardProblem(barcode, cardType as LobbyCardKind) : null
@@ -278,7 +290,7 @@ function QuickCardModal({ cardType, station, initialBarcode = '', onClose, onSav
             idType: detectIdType(match.id_no),
           }
         }
-        return { ...c, name: value }
+        return { ...c, name: value, idNo: value.trim() ? c.idNo : '' }
       })
     )
   }
@@ -312,6 +324,12 @@ function QuickCardModal({ cardType, station, initialBarcode = '', onClose, onSav
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault()
     setError(null)
+
+    if (hasDuplicate) {
+      if (idDuplicateWarnings.length > 0) setShowDuplicateIdPopup(true)
+      else setError(`${duplicateDetails[0].message} Setiap tamu wajib memiliki data masing-masing.`)
+      return
+    }
 
     // Validasi Tamu Utama
     if (!fullName.trim()) {
@@ -376,21 +394,11 @@ function QuickCardModal({ cardType, station, initialBarcode = '', onClose, onSav
       seenBarcodes.set(compBarcode, `Anggota #${i + 2}`)
     }
 
-    // Deteksi Identitas Duplikat dalam Rombongan (hanya non-Affiliate)
-    if (!isAffiliate) {
-      const allFormatted = [
-        { who: 'Tamu Utama', val: formatIdCardValue(mainIdType, mainIdNo) },
-        ...companions.map((c, i) => ({ who: `Anggota Rombongan #${i + 2}`, val: formatIdCardValue(c.idType, c.idNo) })),
-      ]
-      const seenMap = new Map<string, string>()
-      for (const item of allFormatted) {
-        const key = item.val.replace(/[\s-]/g, '').toUpperCase()
-        if (seenMap.has(key)) {
-          setError(`Nomor identitas "${item.val}" terdeteksi ganda antara ${seenMap.get(key)} dan ${item.who}. Setiap tamu wajib memiliki nomor identitas masing-masing.`)
-          return
-        }
-        seenMap.set(key, item.who)
-      }
+    // Deteksi nama / nomor identitas duplikat dalam satu formulir.
+    const duplicateError = duplicateDetails[0]?.message
+    if (duplicateError) {
+      setError(`${duplicateError} Setiap tamu wajib memiliki data masing-masing.`)
+      return
     }
 
     if (!purpose.trim()) {
@@ -467,8 +475,9 @@ function QuickCardModal({ cardType, station, initialBarcode = '', onClose, onSav
                 </div>
                 <button
                   type="button"
+                  disabled={hasDuplicate}
                   onClick={() => setCompanions([...companions, { name: '', idNo: '', idType: 'ktp', barcode: '' }])}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-primary/30 bg-primary/10 px-2.5 py-1 text-xs font-semibold text-primary transition hover:bg-primary hover:text-primary-foreground"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-primary/30 bg-primary/10 px-2.5 py-1 text-xs font-semibold text-primary transition hover:bg-primary hover:text-primary-foreground disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-primary/10 disabled:hover:text-primary"
                 >
                   <UserPlus className="size-3.5" />
                   Tambah Orang
@@ -494,15 +503,26 @@ function QuickCardModal({ cardType, station, initialBarcode = '', onClose, onSav
                 <div className={`grid grid-cols-1 ${!isAffiliate ? 'sm:grid-cols-2' : ''} gap-2.5`}>
                   <label className="block">
                     <span className="text-[11px] font-semibold text-muted-foreground block mb-1">Nama Lengkap</span>
-                    <input
-                      list="lobby-history-suggestions"
-                      value={fullName}
-                      onChange={(e) => onNameChange(e.target.value)}
-                      required
-                      autoFocus
-                      placeholder="Nama lengkap tamu..."
-                      className={inputClass}
-                    />
+                    <div className="group relative">
+                      <input
+                        list="lobby-history-suggestions"
+                        value={fullName}
+                        onChange={(e) => onNameChange(e.target.value)}
+                        required
+                        autoFocus
+                        placeholder="Nama lengkap tamu..."
+                        className={`${inputClass} ${fullName ? 'pr-9' : ''}`}
+                      />
+                      {fullName && (
+                        <ClearFieldButton
+                          onClear={() => {
+                            onNameChange('')
+                            setMainIdNo('')
+                          }}
+                          label="Hapus nama tamu utama"
+                        />
+                      )}
+                    </div>
                     <datalist id="lobby-history-suggestions">
                       {history.map((h) => (
                         <option key={h.full_name} value={h.full_name}>
@@ -533,7 +553,7 @@ function QuickCardModal({ cardType, station, initialBarcode = '', onClose, onSav
                           ))}
                         </div>
                       </div>
-                      <div className="relative">
+                      <div className="group relative">
                         <input
                           value={mainIdNo}
                           onChange={(e) => handleMainIdChange(e.target.value)}
@@ -545,11 +565,11 @@ function QuickCardModal({ cardType, station, initialBarcode = '', onClose, onSav
                               ? '12-14 Digit No. SIM...'
                               : 'Nomor Paspor (WNA)...'
                           }
-                          className={`${inputClass} ${mainIdType === 'ktp' ? 'pr-14' : ''}`}
+                          className={`${inputClass} ${mainIdType === 'ktp' ? 'pr-16' : mainIdNo ? 'pr-9' : ''}`}
                         />
                         {mainIdType === 'ktp' && (
                           <span
-                            className={`absolute right-2.5 top-1/2 -translate-y-1/2 text-[10px] font-mono font-semibold ${
+                            className={`absolute ${mainIdNo ? 'right-9' : 'right-2.5'} top-1/2 -translate-y-1/2 text-[10px] font-mono font-semibold ${
                               mainIdNo.length === 16
                                 ? 'text-emerald-600 dark:text-emerald-400'
                                 : 'text-muted-foreground'
@@ -558,17 +578,21 @@ function QuickCardModal({ cardType, station, initialBarcode = '', onClose, onSav
                             {mainIdNo.length}/16
                           </span>
                         )}
+                        {mainIdNo && <ClearFieldButton onClear={() => setMainIdNo('')} label="Hapus nomor identitas tamu utama" />}
                       </div>
                     </label>
                   )}
                 </div>
               </div>
 
+              <GuestDuplicateAlert warnings={warningsForEntry(0)} />
+
               {/* Rombongan Tambahan (#2, #3, ...) */}
               {companions.length > 0 && (
                 <div className="space-y-2.5 pt-1">
                   {companions.map((c, i) => (
-                    <div key={i} className="rounded-xl border border-border/70 bg-card p-3 shadow-xs space-y-2.5">
+                    <Fragment key={i}>
+                    <div className="rounded-xl border border-border/70 bg-card p-3 shadow-xs space-y-2.5">
                       <div className="flex items-center justify-between">
                         <div className="flex items-center gap-2">
                           <span className="flex size-5 items-center justify-center rounded-full bg-secondary text-[11px] font-bold text-foreground">
@@ -591,14 +615,22 @@ function QuickCardModal({ cardType, station, initialBarcode = '', onClose, onSav
                       <div className={`grid grid-cols-1 ${!isAffiliate ? 'sm:grid-cols-2' : ''} gap-2.5`}>
                         <label className="block">
                           <span className="text-[11px] font-semibold text-muted-foreground block mb-1">Nama Lengkap</span>
-                          <input
-                            value={c.name}
-                            list={`lobby-history-companions-${i}`}
-                            onChange={(e) => handleCompanionNameChange(i, e.target.value)}
-                            placeholder={`Nama anggota #${i + 2}...`}
-                            required
-                            className={inputClass}
-                          />
+                          <div className="group relative">
+                            <input
+                              value={c.name}
+                              list={`lobby-history-companions-${i}`}
+                              onChange={(e) => handleCompanionNameChange(i, e.target.value)}
+                              placeholder={`Nama anggota #${i + 2}...`}
+                              required
+                              className={`${inputClass} ${c.name ? 'pr-9' : ''}`}
+                            />
+                            {c.name && (
+                              <ClearFieldButton
+                                onClear={() => handleCompanionNameChange(i, '')}
+                                label={`Hapus nama anggota rombongan #${i + 2}`}
+                              />
+                            )}
+                          </div>
                           <datalist id={`lobby-history-companions-${i}`}>
                             {companionDatalist.map((s) => (
                               <option key={`${s.name}|${s.id_no}`} value={s.name}>
@@ -629,7 +661,7 @@ function QuickCardModal({ cardType, station, initialBarcode = '', onClose, onSav
                                 ))}
                               </div>
                             </div>
-                            <div className="relative">
+                            <div className="group relative">
                               <input
                                 value={c.idNo}
                                 onChange={(e) => handleCompanionIdChange(i, e.target.value)}
@@ -641,11 +673,11 @@ function QuickCardModal({ cardType, station, initialBarcode = '', onClose, onSav
                                     : 'Nomor Paspor (WNA)...'
                                 }
                                 required
-                                className={`${inputClass} ${c.idType === 'ktp' ? 'pr-14' : ''}`}
+                                className={`${inputClass} ${c.idType === 'ktp' ? 'pr-16' : c.idNo ? 'pr-9' : ''}`}
                               />
                               {c.idType === 'ktp' && (
                                 <span
-                                  className={`absolute right-2.5 top-1/2 -translate-y-1/2 text-[10px] font-mono font-semibold ${
+                                  className={`absolute ${c.idNo ? 'right-9' : 'right-2.5'} top-1/2 -translate-y-1/2 text-[10px] font-mono font-semibold ${
                                     c.idNo.length === 16
                                       ? 'text-emerald-600 dark:text-emerald-400'
                                       : 'text-muted-foreground'
@@ -654,6 +686,7 @@ function QuickCardModal({ cardType, station, initialBarcode = '', onClose, onSav
                                   {c.idNo.length}/16
                                 </span>
                               )}
+                              {c.idNo && <ClearFieldButton onClear={() => handleCompanionIdChange(i, '')} label={`Hapus nomor identitas anggota rombongan #${i + 2}`} />}
                             </div>
                           </label>
                         )}
@@ -671,7 +704,7 @@ function QuickCardModal({ cardType, station, initialBarcode = '', onClose, onSav
                               Scan Barcode / Ketik
                             </span>
                           </div>
-                          <div className="relative">
+                          <div className="group relative">
                             <ScanLine className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
                             <input
                               value={c.barcode || ''}
@@ -684,17 +717,21 @@ function QuickCardModal({ cardType, station, initialBarcode = '', onClose, onSav
                               }
                               placeholder={`Scan / ketik nomor kartu ${label} anggota #${i + 2}...`}
                               required
-                              className={`${inputClass} pl-9 font-mono uppercase`}
+                              className={`${inputClass} pl-9 font-mono uppercase ${c.barcode ? 'pr-9' : ''}`}
                             />
+                            {c.barcode && <ClearFieldButton onClear={() => setCompanions(companions.map((comp, idx) => idx === i ? { ...comp, barcode: '' } : comp))} label={`Hapus barcode anggota rombongan #${i + 2}`} />}
                           </div>
                         </label>
                       </div>
                     </div>
+                    <GuestDuplicateAlert warnings={warningsForEntry(i + 1)} />
+                    </Fragment>
                   ))}
                   <button
                     type="button"
+                    disabled={hasDuplicate}
                     onClick={() => setCompanions([...companions, { name: '', idNo: '', idType: 'ktp', barcode: '' }])}
-                    className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-dashed border-primary/40 bg-primary/5 py-2 text-xs font-semibold text-primary transition hover:bg-primary/10"
+                    className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-dashed border-primary/40 bg-primary/5 py-2 text-xs font-semibold text-primary transition hover:bg-primary/10 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-primary/5"
                   >
                     <UserPlus className="size-3.5" />
                     Tambah Anggota Rombongan (#{companions.length + 2})
@@ -712,15 +749,20 @@ function QuickCardModal({ cardType, station, initialBarcode = '', onClose, onSav
                 {/* Nama Perusahaan / Instansi */}
                 <label className="block">
                   <span className={labelClass}>Nama Perusahaan / Instansi</span>
-                  <input
-                    value={companyRemark}
-                    onChange={(e) => onCompanyChange(e.target.value)}
-                    list="lobby-history-companies"
-                    autoComplete="off"
-                    required
-                    placeholder="Ketik atau pilih nama perusahaan..."
-                    className={inputClass}
-                  />
+                  <div className="group relative">
+                    <input
+                      value={companyRemark}
+                      onChange={(e) => onCompanyChange(e.target.value)}
+                      list="lobby-history-companies"
+                      autoComplete="off"
+                      required
+                      placeholder="Ketik atau pilih nama perusahaan..."
+                      className={`${inputClass} ${companyRemark ? 'pr-9' : ''}`}
+                    />
+                    {companyRemark && (
+                      <ClearFieldButton onClear={() => onCompanyChange('')} label="Hapus nama perusahaan" />
+                    )}
+                  </div>
                   <datalist id="lobby-history-companies">
                     {allCompanies.map((c) => (
                       <option key={c} value={c} />
@@ -741,26 +783,32 @@ function QuickCardModal({ cardType, station, initialBarcode = '', onClose, onSav
                 {!isAffiliate && (
                   <label className="block">
                     <span className={labelClass}>PIC JAI yang Ditemui</span>
-                    <input
-                      value={picJai}
-                      onChange={(e) => setPicJai(e.target.value)}
-                      required
-                      placeholder="Nama PIC atau departemen di JAI..."
-                      className={inputClass}
-                    />
+                    <div className="group relative">
+                      <input
+                        value={picJai}
+                        onChange={(e) => setPicJai(e.target.value)}
+                        required
+                        placeholder="Nama PIC atau departemen di JAI..."
+                        className={`${inputClass} ${picJai ? 'pr-9' : ''}`}
+                      />
+                      {picJai && <ClearFieldButton onClear={() => setPicJai('')} label="Hapus PIC JAI" />}
+                    </div>
                   </label>
                 )}
 
                 {/* 4. Tujuan */}
                 <label className="block">
                   <span className={labelClass}>Tujuan</span>
-                  <input
-                    value={purpose}
-                    onChange={(e) => setPurpose(e.target.value)}
-                    required
-                    placeholder="Keperluan / tujuan kunjungan..."
-                    className={inputClass}
-                  />
+                  <div className="group relative">
+                    <input
+                      value={purpose}
+                      onChange={(e) => setPurpose(e.target.value)}
+                      required
+                      placeholder="Keperluan / tujuan kunjungan..."
+                      className={`${inputClass} ${purpose ? 'pr-9' : ''}`}
+                    />
+                    {purpose && <ClearFieldButton onClear={() => setPurpose('')} label="Hapus tujuan kunjungan" />}
+                  </div>
                 </label>
 
                 {/* 5. Tanggal Kunjungan */}
@@ -777,7 +825,7 @@ function QuickCardModal({ cardType, station, initialBarcode = '', onClose, onSav
                 {/* 6. Barcode Kartu */}
                 <label className="block">
                   <span className={labelClass}>Barcode Kartu {label} {companions.length > 0 ? '(Tamu Utama)' : ''}</span>
-                  <div className="relative">
+                  <div className="group relative">
                     <ScanLine className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
                     <input
                       value={barcode}
@@ -785,8 +833,9 @@ function QuickCardModal({ cardType, station, initialBarcode = '', onClose, onSav
                       required
                       aria-label={`Barcode Kartu ${label}`}
                       placeholder={station === 'lobby' ? `Scan kartu ${label} (${lobbyCardRangeText(cardType as LobbyCardKind)})` : 'Scan atau ketik barcode...'}
-                      className={`${inputClass} pl-10`}
+                      className={`${inputClass} pl-10 ${barcode ? 'pr-9' : ''}`}
                     />
+                    {barcode && <ClearFieldButton onClear={() => setBarcode('')} label={`Hapus barcode kartu ${label}`} />}
                   </div>
                   {cardProblem && (
                     <span role="alert" className="mt-1.5 block text-xs font-medium text-destructive">{cardProblem}</span>
@@ -814,13 +863,17 @@ function QuickCardModal({ cardType, station, initialBarcode = '', onClose, onSav
             <button
               type="submit"
               disabled={submitting}
-              className="flex-1 rounded-xl bg-primary py-2.5 text-sm font-semibold text-primary-foreground transition hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-60 shadow-sm"
+              aria-disabled={submitting || hasDuplicate}
+              className={`flex-1 rounded-xl bg-primary py-2.5 text-sm font-semibold text-primary-foreground transition disabled:cursor-not-allowed disabled:opacity-60 shadow-sm ${hasDuplicate ? 'cursor-not-allowed opacity-60' : 'hover:bg-primary/90'}`}
             >
               {submitting ? 'Menyimpan...' : 'Daftar & Terbitkan Kartu'}
             </button>
           </div>
         </form>
       </div>
+      {showDuplicateIdPopup && idDuplicateWarnings.length > 0 && (
+        <DuplicateIdPopup warnings={idDuplicateWarnings} onClose={() => setShowDuplicateIdPopup(false)} />
+      )}
     </div>
   )
 }

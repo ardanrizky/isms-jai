@@ -53,6 +53,119 @@ export function validateGuestId(idType: IdType, idNumber: string, label = 'Nomor
 
 export type CompanionInput = { name: string; idNo: string; idType?: IdType }
 
+const normalizeGuestName = (value: string) => value.trim().replace(/\s+/g, ' ').toLowerCase()
+
+const normalizeGuestId = (idType: IdType | undefined, idNo: string) => {
+  const clean = idNo.trim()
+  if (!clean) return ''
+  return formatIdCardValue(idType ?? 'ktp', clean).replace(/[\s-]/g, '').toUpperCase()
+}
+
+export type GuestDuplicateDetail = {
+  entryIndex: number
+  who: string
+  otherWho: string
+  sameName: boolean
+  sameId: boolean
+  message: string
+}
+
+// Peringatan duplikat di dalam satu formulir (tamu utama vs rombongan / antar-rombongan).
+export function findGuestDuplicateDetails(
+  main: { name: string; idType: IdType; idNo: string },
+  companions: Array<{ name: string; idType?: IdType; idNo: string }>
+): GuestDuplicateDetail[] {
+  const entries = [
+    { who: 'Tamu Utama', name: normalizeGuestName(main.name), id: normalizeGuestId(main.idType, main.idNo) },
+    ...companions.map((c, i) => ({
+      who: `Anggota Rombongan #${i + 2}`,
+      name: normalizeGuestName(c.name),
+      id: normalizeGuestId(c.idType, c.idNo),
+    })),
+  ]
+  const details: GuestDuplicateDetail[] = []
+  for (let i = 1; i < entries.length; i++) {
+    for (let j = 0; j < i; j++) {
+      const a = entries[j]
+      const b = entries[i]
+      const sameName = Boolean(a.name && b.name && a.name === b.name)
+      const sameId = Boolean(a.id && b.id && a.id === b.id)
+      if (!sameName && !sameId) continue
+      const message =
+        sameName && sameId
+          ? `Nama dan nomor identitas ${b.who} sama dengan ${a.who}.`
+          : sameId
+          ? `Nomor identitas ${b.who} sama dengan ${a.who}.`
+          : `Nama ${b.who} sama dengan ${a.who}.`
+      details.push({ entryIndex: i, who: b.who, otherWho: a.who, sameName, sameId, message })
+    }
+  }
+  return details
+}
+
+export function findGuestDuplicates(
+  main: { name: string; idType: IdType; idNo: string },
+  companions: Array<{ name: string; idType?: IdType; idNo: string }>
+): string[] {
+  return findGuestDuplicateDetails(main, companions).map((d) => d.message)
+}
+
+export function GuestDuplicateAlert({ warnings }: { warnings: string[] }) {
+  if (warnings.length === 0) return null
+  return (
+    <div role="alert" className="space-y-1 rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-[11px] text-amber-800 dark:text-amber-200">
+      <p className="font-semibold">Peringatan data duplikat</p>
+      {warnings.map((warning) => (
+        <p key={warning}>- {warning}</p>
+      ))}
+    </div>
+  )
+}
+
+export function ClearFieldButton({ onClear, label }: { onClear: () => void; label: string }) {
+  return (
+    <button
+      type="button"
+      onMouseDown={(e) => e.preventDefault()}
+      onClick={onClear}
+      aria-label={label}
+      title={label}
+      className="absolute right-2.5 top-1/2 hidden size-5 -translate-y-1/2 place-items-center rounded-full bg-gray-500 text-white transition hover:bg-gray-600 group-hover:grid group-focus-within:grid"
+    >
+      <X className="size-3.5" />
+    </button>
+  )
+}
+
+export function DuplicateIdPopup({ warnings, onClose }: { warnings: string[]; onClose: () => void }) {
+  if (warnings.length === 0) return null
+  return (
+    <div className="fixed inset-0 z-[60] grid place-items-center bg-black/50 p-4 backdrop-blur-[2px]">
+      <div role="alertdialog" aria-modal="true" aria-labelledby="duplicate-id-title" className="w-full max-w-sm overflow-hidden rounded-2xl border border-destructive/30 bg-card shadow-2xl">
+        <div className="flex items-center gap-2 bg-destructive px-5 py-4 text-destructive-foreground">
+          <h2 id="duplicate-id-title" className="text-sm font-bold">Nomor unik duplikat</h2>
+        </div>
+        <div className="space-y-2 p-5">
+          <p className="text-xs text-muted-foreground">Nomor unik / nomor identitas yang sama terdeteksi lebih dari 1x:</p>
+          <div className="space-y-1 rounded-xl border border-destructive/20 bg-destructive/10 p-3 text-[11px] text-destructive">
+            {warnings.map((warning) => (
+              <p key={warning}>- {warning}</p>
+            ))}
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            autoFocus
+            className="mt-2 w-full rounded-xl bg-primary py-2 text-sm font-semibold text-primary-foreground transition hover:bg-primary/90"
+          >
+            Oke
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
 export const toCompanionInputs = (r?: Registration | null): CompanionInput[] =>
   (r?.companions ?? []).map((c) => ({
     name: c.name,
