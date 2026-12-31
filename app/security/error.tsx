@@ -4,7 +4,7 @@ import { useEffect } from 'react'
 import Link from 'next/link'
 import { AlertTriangle, RotateCw, Home, ShieldCheck } from 'lucide-react'
 
-export default function AdminPosSecurityError({
+export default function SecurityError({
   error,
   reset,
 }: {
@@ -12,7 +12,7 @@ export default function AdminPosSecurityError({
   reset: () => void
 }) {
   useEffect(() => {
-    console.error('Pos Security route error:', error)
+    console.error('Security route error:', error)
   }, [error])
 
   return (
@@ -23,10 +23,10 @@ export default function AdminPosSecurityError({
         </div>
 
         <h1 className="mt-4 font-display text-xl font-bold text-foreground">
-          Pos Security Gagal Dimuat
+          Security Gagal Dimuat
         </h1>
         <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
-          Terjadi kendala saat memuat halaman Pos Security. Coba muat ulang atau kembali ke beranda.
+          Terjadi kendala saat memuat halaman Security. Coba muat ulang atau kembali ke beranda.
         </p>
 
         {error?.message && (
@@ -56,4 +56,3 @@ export default function AdminPosSecurityError({
     </div>
   )
 }
-

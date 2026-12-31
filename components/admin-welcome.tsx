@@ -23,10 +23,11 @@ export const WELCOME_COVERED_MS = 420
 
 const ROLE_LABEL: Record<AdminRole, string> = {
   ism_admin: 'Admin ISMS',
-  lobby: 'Admin Lobby',
-  security: 'Pos Security',
+  lobby: 'Security',
+  security: 'Security',
   approver: 'Approver',
   it: 'IT Administrator',
+  section: 'Section',
 }
 
 export function welcomeAdmin(username: string) {

@@ -227,7 +227,7 @@ async function guestItems(): Promise<BellItem[]> {
   return rows.map((r) => ({
     key: `guest-${r.id}`, group: 'action' as const, category: 'guest' as const, tone: 'blue' as NoticeTone,
     label: 'Pendaftaran tamu · Menunggu approval Security', title: r.full_name, detail: r.company_remark,
-    href: '/admin-pos-security', at: r.registered_at,
+    href: '/security', at: r.registered_at,
   }))
 }
 

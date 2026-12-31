@@ -1,6 +1,6 @@
 # 02 - Rename Admin Lobby -> Security (setelah merge Pos Security)
 
-Status: Belum mulai (keputusan final sudah ada; eksekusi bersama task 05)
+Status: Review (implementasi selesai di working tree; verifikasi test lulus, belum commit)
 Prioritas: 2 (mudah)
 Estimasi: 0.5-1 hari
 Pemilik saran: A
@@ -51,11 +51,11 @@ Menghapus Pos Security dan Pengaturan Pos, menggabungkan fungsi pendaftaran tamu
 ## Checkpoint
 
 - [x] Istilah dikonfirmasi: Pos Security + Pengaturan Pos dihapus, digabung ke Admin Lobby, rename menjadi "Security"
-- [ ] Inventarisasi teks/role/menu
-- [ ] Merge fungsi Pos Security ke Admin Lobby/Security
-- [ ] Hapus Pos Security dan Pengaturan Pos dari navigasi
-- [ ] Rename UI Admin Lobby -> Security
-- [ ] Tangani role/akun lama dengan aman
-- [ ] Verifikasi alur kunjungan
-- [ ] Test & build
+- [x] Inventarisasi teks/role/menu
+- [x] Merge fungsi Pos Security ke Admin Lobby/Security
+- [x] Hapus Pos Security dan Pengaturan Pos dari navigasi
+- [x] Rename UI Admin Lobby -> Security
+- [x] Tangani role/akun lama dengan aman
+- [x] Verifikasi alur kunjungan
+- [x] Test & build
 - [ ] Commit + update `checkpoint.md`

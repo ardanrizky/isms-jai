@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { stationOffMessage } from '@/lib/kiosk-stations'
-import { getKioskAdminFromRequest } from '@/lib/auth'
+import { getKioskAdminFromRequest, getSessionFromRequest, type SessionPayload } from '@/lib/auth'
 import { query, withTransaction } from '@/lib/db'
 import { parseVisitDate } from '@/lib/visit-date'
 import { COMPANIONS_SQL, ensureRegistrationIdsColumns, parseCompanions, replaceCompanions, type Companion } from '@/lib/registration-companions'
@@ -13,12 +12,13 @@ type CardType = 'visitor' | 'vendor' | 'supplier' | 'affiliate' | 'special_area'
 type SecurityCardType = 'visitor' | 'vendor' | 'supplier'
 const SECURITY_CARD_TYPES: SecurityCardType[] = ['visitor', 'vendor', 'supplier']
 
-type LobbyCardType = Exclude<CardType, 'supplier'>
-const CARD_TYPES: LobbyCardType[] = ['visitor', 'vendor', 'affiliate', 'special_area', 'photography']
+type LobbyCardType = CardType
+const CARD_TYPES: LobbyCardType[] = ['visitor', 'vendor', 'supplier', 'affiliate', 'special_area', 'photography']
 function isCardType(value: unknown): value is LobbyCardType { return typeof value === 'string' && (CARD_TYPES as string[]).includes(value) }
-const CARD_COLUMN: Record<LobbyCardType, 'visitor_card_barcode' | 'vendor_card_barcode' | 'affiliate_card_barcode' | 'special_area_card_barcode' | 'photography_card_barcode'> = {
+const CARD_COLUMN: Record<LobbyCardType, 'visitor_card_barcode' | 'vendor_card_barcode' | 'supplier_card_barcode' | 'affiliate_card_barcode' | 'special_area_card_barcode' | 'photography_card_barcode'> = {
   visitor: 'visitor_card_barcode',
   vendor: 'vendor_card_barcode',
+  supplier: 'supplier_card_barcode',
   affiliate: 'affiliate_card_barcode',
   special_area: 'special_area_card_barcode',
   photography: 'photography_card_barcode',
@@ -66,7 +66,26 @@ type VendorRegistrationRow = {
   id_verified_by: string | null
   id_returned_at: string | null
   companions: Companion[]
+  department_id: number | null
+  section_id: number | null
+  guest_type: 'visitor' | 'vendor' | 'affiliate' | null
 }
+
+const GUEST_TYPES = ['visitor', 'vendor', 'affiliate'] as const
+type GuestType = (typeof GUEST_TYPES)[number]
+
+async function sectionScopeFor(session: { sub: number; role: string }) {
+  if (session.role !== 'section') return null
+  const res = await query<{ department_id: number | null; section_id: number | null }>(
+    'SELECT department_id, section_id FROM admins WHERE id = $1',
+    [session.sub]
+  )
+  const row = res.rows[0]
+  return row?.department_id && row?.section_id ? { departmentId: row.department_id, sectionId: row.section_id } : { departmentId: null, sectionId: null }
+}
+
+const SECTION_LABEL_SQL = `(SELECT name FROM departments d WHERE d.id = department_id) AS department_name,
+  (SELECT name FROM sections s WHERE s.id = section_id) AS section_name`
 
 const SELECT_COLUMNS = `id, full_name, id_card, pic_jai, purpose, company_remark,
   registered_at, entry_at, exit_at, created_by, entry_path, registered_station, stage, current_card_type,
@@ -74,7 +93,7 @@ const SELECT_COLUMNS = `id, full_name, id_card, pic_jai, purpose, company_remark
   special_area_card_barcode, photography_card_barcode, supplier_card_barcode,
   security_card_type, security_card_barcode, at_work_area, closed_note,
   to_char(visit_date, 'YYYY-MM-DD') AS visit_date,
-  id_verified_at, id_verified_by, id_returned_at, ${COMPANIONS_SQL}`
+  id_verified_at, id_verified_by, id_returned_at, department_id, section_id, guest_type, ${COMPANIONS_SQL}`
 
 function maskIdCard(idCard: string | null): string {
   if (!idCard) return ''
@@ -83,6 +102,9 @@ function maskIdCard(idCard: string | null): string {
 
 export async function GET(request: NextRequest) {
   const session = getKioskAdminFromRequest(request)
+  const sectionSession = session ? null : getSessionFromRequest(request)
+  const sectionScope = sectionSession?.role === 'section' ? await sectionScopeFor(sectionSession) : null
+  if (sectionScope && !sectionScope.departmentId) return NextResponse.json({ message: 'Akun section belum terhubung ke departemen/section.' }, { status: 403 })
 
   try {
     await ensureRegistrationIdsColumns()
@@ -104,6 +126,12 @@ export async function GET(request: NextRequest) {
     const conditions: string[] = []
     const values: (string | number)[] = []
     const stationSql = `COALESCE(registered_station, CASE WHEN entry_path = 'security' THEN 'security' ELSE 'lobby' END)`
+    if (sectionScope) {
+      values.push(sectionScope.departmentId as number)
+      conditions.push(`department_id = $${values.length}`)
+      values.push(sectionScope.sectionId as number)
+      conditions.push(`section_id = $${values.length}`)
+    }
     if (stage) { values.push(stage); conditions.push(`stage = $${values.length}`) }
     if (entryPath) { values.push(entryPath); conditions.push(`entry_path = $${values.length}`) }
     if (station === 'lobby' || station === 'security') { values.push(station); conditions.push(`${stationSql} = $${values.length}`) }
@@ -121,10 +149,10 @@ export async function GET(request: NextRequest) {
 
     const result = hasPagination
       ? await query<VendorRegistrationRow>(
-          `SELECT ${SELECT_COLUMNS} FROM vendor_registrations ${whereClause} ORDER BY registered_at ${sort} LIMIT $${values.length + 1} OFFSET $${values.length + 2}`,
+          `SELECT ${SELECT_COLUMNS}, ${SECTION_LABEL_SQL} FROM vendor_registrations ${whereClause} ORDER BY registered_at ${sort} LIMIT $${values.length + 1} OFFSET $${values.length + 2}`,
           [...values, limit, (page - 1) * limit]
         )
-      : await query<VendorRegistrationRow>(`SELECT ${SELECT_COLUMNS} FROM vendor_registrations ${whereClause} ORDER BY registered_at ${sort}`, values)
+      : await query<VendorRegistrationRow>(`SELECT ${SELECT_COLUMNS}, ${SECTION_LABEL_SQL} FROM vendor_registrations ${whereClause} ORDER BY registered_at ${sort}`, values)
     const registrations = session
       ? result.rows
       : result.rows.map((row) => ({
@@ -153,18 +181,19 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
-  const session = getKioskAdminFromRequest(request)
+  const kioskSession = getKioskAdminFromRequest(request)
+  const session = kioskSession ?? getSessionFromRequest(request)
   if (!session) return NextResponse.json({ message: 'Unauthorized.' }, { status: 401 })
-  // A post that is switched off (Pengaturan Pos) can't change guest data.
-  const off = await stationOffMessage(session.role)
-  if (off) return NextResponse.json({ message: off }, { status: 403 })
+  if (session.role === 'section') return createSectionRegistration(request, session)
 
   try {
     await ensureRegistrationIdsColumns()
     const body = await request.json() as Partial<Record<'fullName' | 'idCard' | 'picJai' | 'purpose' | 'companyRemark' | 'cardType' | 'barcode' | 'station' | 'securityCardType' | 'visitDate' | 'securityCardBarcode', string>> & { companions?: unknown }
     // Where the guest is being registered ("Asal"): a kiosk account is its own
     // post; the ISM Admin works from whichever kiosk page they have open.
-    const station = session.role === 'security' ? 'security' : session.role === 'lobby' ? 'lobby' : body.station === 'security' ? 'security' : 'lobby'
+    const station = body.station === 'security' || body.station === 'lobby'
+      ? body.station
+      : session.role === 'security' ? 'security' : 'lobby'
     const fullName = typeof body.fullName === 'string' ? body.fullName.trim() : ''
     const idCard = typeof body.idCard === 'string' ? body.idCard.trim() : ''
     const picJai = typeof body.picJai === 'string' ? body.picJai.trim() : ''
@@ -190,8 +219,8 @@ export async function POST(request: NextRequest) {
       if (!barcode) return NextResponse.json({ message: 'Barcode kartu wajib diisi.' }, { status: 400 })
       const cardType = body.cardType
       // At the Lobby the number must be one of that kind's own cards (lib/card-ranges.ts).
-      // (Pos Security, when it runs the whole flow by itself, hands out its own set.)
-      if (station === 'lobby') {
+      // Supplier cards use the Security set and are free-form.
+      if (station === 'lobby' && cardType !== 'supplier') {
         const wrong = lobbyCardProblem(barcode, cardType)
         if (wrong) return NextResponse.json({ message: wrong }, { status: 400 })
       }
@@ -217,7 +246,7 @@ export async function POST(request: NextRequest) {
       for (const comp of directCompanions ?? []) {
         if (comp.card_barcode) {
           const compCode = normalizeCardNo(comp.card_barcode)
-          if (station === 'lobby') {
+          if (station === 'lobby' && cardType !== 'supplier') {
             const wrong = lobbyCardProblem(compCode, cardType)
             if (wrong) return NextResponse.json({ message: `Anggota ${comp.name}: ${wrong}` }, { status: 400 })
           }
@@ -294,5 +323,58 @@ export async function POST(request: NextRequest) {
     console.error('[vendor-registrations/POST]', error)
     const errText = error instanceof Error ? error.message : 'Gagal menyimpan pendaftaran.'
     return NextResponse.json({ message: 'Gagal menyimpan pendaftaran.', error: errText }, { status: 500 })
+  }
+}
+
+async function createSectionRegistration(request: NextRequest, session: SessionPayload) {
+  try {
+    await ensureRegistrationIdsColumns()
+    const scope = await sectionScopeFor(session)
+    if (!scope?.departmentId || !scope.sectionId) {
+      return NextResponse.json({ message: 'Akun section belum terhubung ke departemen/section.' }, { status: 403 })
+    }
+    const body = await request.json() as Partial<Record<'fullName' | 'idCard' | 'picJai' | 'purpose' | 'companyRemark' | 'guestType' | 'visitDate', string>> & { companions?: unknown }
+    const fullName = typeof body.fullName === 'string' ? body.fullName.trim() : ''
+    const idCard = typeof body.idCard === 'string' ? body.idCard.trim() : ''
+    const picJai = typeof body.picJai === 'string' ? body.picJai.trim() : ''
+    const purpose = typeof body.purpose === 'string' ? body.purpose.trim() : ''
+    const companyRemark = typeof body.companyRemark === 'string' ? body.companyRemark.trim() : ''
+    const guestType = GUEST_TYPES.find((type) => type === body.guestType)
+    if (!guestType) return NextResponse.json({ message: 'Pilih tipe tamu: Visitor, Vendor, atau Affiliate.' }, { status: 400 })
+    const isAffiliate = guestType === 'affiliate'
+    if (!fullName) return NextResponse.json({ message: 'Nama lengkap wajib diisi.' }, { status: 400 })
+    if (!idCard && !isAffiliate) return NextResponse.json({ message: 'Kartu identitas wajib diisi.' }, { status: 400 })
+    if (!picJai && !isAffiliate) return NextResponse.json({ message: 'PIC JAI yang ditemui wajib diisi.' }, { status: 400 })
+    if (!purpose) return NextResponse.json({ message: 'Tujuan wajib diisi.' }, { status: 400 })
+    if (!companyRemark) return NextResponse.json({ message: 'Keterangan (perusahaan) wajib diisi.' }, { status: 400 })
+    const visitDate = parseVisitDate(body.visitDate)
+    if (visitDate === undefined) return NextResponse.json({ message: 'Tanggal kunjungan tidak valid.' }, { status: 400 })
+    const companions = parseCompanions(body.companions, { allowOmitId: isAffiliate })
+    if (companions === undefined) return NextResponse.json({ message: 'Data orang tambahan tidak valid.' }, { status: 400 })
+
+    const securityCardType: SecurityCardType = guestType === 'affiliate' ? 'visitor' : guestType
+    const row = await withTransaction(async () => {
+      const result = await query<VendorRegistrationRow>(
+        `INSERT INTO vendor_registrations (
+           full_name, id_card, pic_jai, purpose, company_remark, created_by,
+           entry_path, registered_station, stage, security_card_type, visit_date,
+           department_id, section_id, guest_type
+         )
+         VALUES ($1, $2, $3, $4, $5, $6, 'security', 'security', 'pending_approval', $7, $8, $9, $10, $11)
+         RETURNING ${SELECT_COLUMNS}`,
+        [fullName, idCard || '-', picJai || '-', purpose, companyRemark, session.username, securityCardType, visitDate, scope.departmentId, scope.sectionId, guestType]
+      )
+      await replaceCompanions(result.rows[0].id, companions ?? [])
+      return { ...result.rows[0], companions: companions ?? [] }
+    })
+    await logActivity(session, 'create', 'vendor_registration', row.id, `Pre-registrasi tamu ${guestType} "${row.full_name}"`)
+    const withLabels = await query<VendorRegistrationRow>(
+      `SELECT ${SELECT_COLUMNS}, ${SECTION_LABEL_SQL} FROM vendor_registrations WHERE id = $1`,
+      [row.id]
+    )
+    return NextResponse.json({ registration: { ...withLabels.rows[0], companions: companions ?? [] } }, { status: 201 })
+  } catch (error) {
+    console.error('[vendor-registrations/POST-section]', error)
+    return NextResponse.json({ message: 'Gagal menyimpan pendaftaran.' }, { status: 500 })
   }
 }

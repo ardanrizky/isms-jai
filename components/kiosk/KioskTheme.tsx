@@ -1,10 +1,10 @@
 // components/kiosk/KioskTheme.tsx
 'use client'
 
-// Admin Lobby and Pos Security can each have their own colour theme (Kelola
-// Tema → Admin Lobby / Pos Security) instead of the portal's. While the post's
-// page is open its colours are put on <html> — so dialogs and menus drawn
-// outside the page get them too — and the portal's come back on leaving.
+// Security can have its own colour theme (Kelola Tema → Security) instead of
+// the portal's. While the Security page is open its colours are put on <html>
+// — so dialogs and menus drawn outside the page get them too — and the
+// portal's come back on leaving.
 
 import { useEffect, useLayoutEffect } from 'react'
 import { API_BASE_PATH } from '@/lib/config'

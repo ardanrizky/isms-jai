@@ -84,7 +84,7 @@ export function SpecialAreaEscortCard() {
           <p className="font-mono-label text-[10px] text-muted-foreground">Daftar PIC Pendamping JAI</p>
           {data ? (
             <>
-              <p className="mt-0.5 text-base font-semibold text-foreground">{data.escorts.length} nama <span className="font-normal text-muted-foreground">bisa dipilih Lobby &amp; Pos Security</span></p>
+              <p className="mt-0.5 text-base font-semibold text-foreground">{data.escorts.length} nama <span className="font-normal text-muted-foreground">bisa dipilih Security</span></p>
               <p className="text-xs text-muted-foreground">
                 PIC pendamping JAI tidak ada di form pengajuan — Lobby/Security memilihnya di daftar pengajuan (kolom PIC Pendamping JAI), atau mengetik nama lain.
                 {data.updatedAt && ` Diubah ${new Date(data.updatedAt).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' })}${data.updatedBy ? ` oleh ${data.updatedBy}` : ''}.`}

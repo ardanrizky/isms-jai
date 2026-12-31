@@ -1,7 +1,7 @@
 // components/kiosk/ScanCardBox.tsx
 'use client'
 
-// "Scan Kartu" at the top of Admin Lobby and Pos Security: scan a card and the
+// "Scan Kartu" at the top of Security: scan a card and the
 // right thing happens for the guest it belongs to — no looking the name up in
 // the list (see app/api/vendor-registrations/scan). The field keeps the
 // cursor, so cards can be scanned one after another.
@@ -105,7 +105,7 @@ export function ScanCardBox({
     scan(code)
   }
 
-  // Scan in at Pos Security: hand the scanned card to the chosen guest.
+  // Scan in at Security: hand the scanned card to the chosen guest.
   const approve = async (guest: Registration, code: string) => {
     if (busyRef.current) return
     busyRef.current = true

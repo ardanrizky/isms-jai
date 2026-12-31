@@ -17,7 +17,7 @@ export function accountTypeMatches(role: string, accountType: LoginAccountType):
   if (accountType === 'admin_security') return role === 'lobby' || role === 'security'
   if (accountType === 'admin_it') return role === 'it'
   if (accountType === 'approver') return role === 'approver'
-  return true
+  return role === 'section'
 }
 
 function idOrNull(value: unknown): number | null | 'invalid' {

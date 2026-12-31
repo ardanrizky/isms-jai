@@ -23,8 +23,8 @@ type DeptItem = { id: number; name: string; slug: string; sections: SectionItem[
 // and the "lobby"/"security" admin roles are confined to their one page
 // no matter what URL they try to reach.
 const KIOSK_ROUTES: Record<'lobby' | 'security', string> = {
-  lobby: '/admin-lobby',
-  security: '/admin-pos-security',
+  lobby: '/security',
+  security: '/security',
 }
 
 const PAGE_ICONS: Record<string, React.ReactNode> = {
@@ -87,7 +87,8 @@ const PAGE_TITLES: Record<string, string> = {
   '/pratinjau-email': 'Pratinjau Email',
   '/kelola-tema': 'Warna Tema',
   '/notifikasi': 'Riwayat Notifikasi',
-  '/kelola-pos': 'Pengaturan Pos',
+  '/security': 'Security',
+  '/section': 'Section',
   '/ijin-masuk-alat-it': 'Ijin Bawa PC/Alat IT',
   '/kelola-izin-alat-it': 'Kelola Izin Alat IT',
   '/kelola-approver-it': 'Pengaturan Approver Form & IT',
@@ -104,7 +105,7 @@ const OWN_HERO_PREFIXES = [
   // Admin pages open with their own "Admin workspace" header or page heading.
   '/dashboard-admin', '/pengaturan', '/kelola-hero-slides', '/kelola-jadwal', '/kelola-departemen', '/kelola-permintaan-foto-video',
   '/kelola-izin-area-special', '/kelola-kamera', '/kelola-pic-approve', '/kelola-admin', '/kelola-pengesahan',
-  '/kelola-pernyataan-kebijakan', '/kelola-smtp', '/kelola-tema', '/pratinjau-email', '/notifikasi', '/kelola-pos', '/kelola-izin-alat-it', '/kelola-approver-it',
+  '/kelola-pernyataan-kebijakan', '/kelola-smtp', '/kelola-tema', '/pratinjau-email', '/notifikasi', '/kelola-izin-alat-it', '/kelola-approver-it', '/section',
 ]
 
 // Routes that exist without being listed in PAGE_TITLES (dynamic segments).

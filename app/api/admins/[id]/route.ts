@@ -8,7 +8,7 @@ import { EMAIL_HINT, isDeliverableEmail } from '@/lib/email-address'
 import { parseLoginScope } from '@/lib/login-scope'
 
 type AdminRow = { id: number; username: string; email: string | null; role: AdminRole; created_at: string; current_password?: string | null; department_id?: number | null; section_id?: number | null }
-const ROLES: AdminRole[] = ['ism_admin', 'lobby', 'security', 'approver', 'it']
+const ROLES: AdminRole[] = ['ism_admin', 'lobby', 'security', 'approver', 'it', 'section']
 
 // Role and password of YOUR OWN account can't be changed here (self-service
 // password goes through /api/auth/change-password), so an ism_admin can never
@@ -51,6 +51,9 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
 
     if (body.role !== undefined) {
       if (!ROLES.includes(body.role as AdminRole)) return NextResponse.json({ message: 'Role tidak valid.' }, { status: 400 })
+      if (body.role === 'section' && !(scope && scope.departmentId !== null)) {
+        return NextResponse.json({ message: 'Akun Section wajib terhubung ke departemen dan section.' }, { status: 400 })
+      }
       if (target.role === 'ism_admin' && body.role !== 'ism_admin') {
         const countResult = await query<{ count: string }>("SELECT COUNT(*)::text AS count FROM admins WHERE role = 'ism_admin'")
         if (Number(countResult.rows[0].count) <= 1) {

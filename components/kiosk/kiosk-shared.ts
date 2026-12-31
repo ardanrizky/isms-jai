@@ -1,5 +1,5 @@
 // components/kiosk/kiosk-shared.ts
-// Types, constants and pure helpers shared by the kiosk views (LobbyView, used by both Admin Lobby and Pos Security) —
+// Types, constants and pure helpers shared by the kiosk view (LobbyView, used by Security) —
 // both render the same vendor_registrations data, just filtered/labeled
 // differently for their respective kiosk role.
 
@@ -214,6 +214,12 @@ export type Registration = {
   id_returned_at?: string | null
   /** Extra people registered together with this guest. */
   companions?: { name: string; id_no: string; card_barcode?: string | null; returned_at?: string | null }[]
+  /** Pre-registration from a section account: destination department/section and guest type. */
+  department_id?: number | null
+  section_id?: number | null
+  department_name?: string | null
+  section_name?: string | null
+  guest_type?: 'visitor' | 'vendor' | 'affiliate' | null
 }
 
 export type SecurityCardType = 'visitor' | 'vendor' | 'supplier'

@@ -234,7 +234,7 @@ function CustomSelect({
 const MESSAGES = [
   { icon: FileCheck2, title: 'Dokumen Terkendali', body: 'Prosedur, form, dan standar ISMS selalu tersedia dalam revisi terbaru.' },
   { icon: QrCode, title: 'Pengesahan Elektronik (E-Sign)', body: 'Approver menandatangani dengan QR Code terenkripsi langsung dari email & portal.' },
-  { icon: Users, title: 'Akses & Gatepass Tercatat', body: 'Tamu, vendor, dan izin area special terekam terpadu dari Pos Security hingga Lobby.' },
+  { icon: Users, title: 'Akses & Gatepass Tercatat', body: 'Tamu, vendor, dan izin area special terekam terpadu di Security.' },
 ] as const
 
 const ROTATE_MS = 5000
@@ -512,7 +512,7 @@ export function AuthSplitLogin({
                       options={[
                         { value: 'section', label: 'Departemen / Section' },
                         { value: 'admin_isms', label: 'Admin ISMS' },
-                        { value: 'admin_security', label: 'Admin Security' },
+                        { value: 'admin_security', label: 'Security' },
                         { value: 'admin_it', label: 'Admin IT' },
                         { value: 'approver', label: 'Approver' },
                       ]}

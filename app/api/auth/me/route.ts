@@ -7,7 +7,7 @@ import { getJwtSecret } from '@/lib/auth'
 const COOKIE_NAME = process.env.AUTH_COOKIE_NAME ?? 'isms_admin_session'
 
 type TokenPayload = { sub: number; username: string }
-type AdminRow = { id: number; username: string; email: string | null; role: 'ism_admin' | 'lobby' | 'security' | 'approver' | 'it'; department?: string | null }
+type AdminRow = { id: number; username: string; email: string | null; role: 'ism_admin' | 'lobby' | 'security' | 'approver' | 'it' | 'section'; department?: string | null }
 
 export async function GET(request: NextRequest) {
   try {
@@ -24,7 +24,7 @@ export async function GET(request: NextRequest) {
 
     const payload = decoded as unknown as TokenPayload
 
-    const result = await query<{ id: number; username: string; email: string | null; role: 'ism_admin' | 'lobby' | 'security' | 'approver' | 'it'; department?: string | null; department_id?: number | null; section_id?: number | null }>('SELECT id, username, email, role, department_id, section_id FROM admins WHERE id = $1', [
+    const result = await query<{ id: number; username: string; email: string | null; role: 'ism_admin' | 'lobby' | 'security' | 'approver' | 'it' | 'section'; department?: string | null; department_id?: number | null; section_id?: number | null }>('SELECT id, username, email, role, department_id, section_id FROM admins WHERE id = $1', [
       payload.sub,
     ])
     const admin = result.rows[0]

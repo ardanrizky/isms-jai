@@ -28,7 +28,6 @@ const ROOT_REDIRECT_PATHS = [
   '/kelola-jadwal',
   '/kelola-departemen',
   '/kelola-pic-approve',
-  '/kelola-pos',
   '/kelola-kamera',
   '/kelola-smtp',
   '/kelola-hero-slides',
@@ -36,8 +35,7 @@ const ROOT_REDIRECT_PATHS = [
   '/kelola-pernyataan-kebijakan',
   '/persetujuan-saya',
   '/persetujuan-area-special',
-  '/admin-pos-security',
-  '/admin-lobby',
+  '/security',
   '/notifikasi',
   '/pengaturan',
   '/pratinjau-email',
@@ -52,18 +50,32 @@ const ROOT_REDIRECT_PATHS = [
   '/api/:path*',
 ];
 
+const LEGACY_REDIRECTS: Record<string, string> = {
+  '/admin-lobby': '/security',
+  '/admin-pos-security': '/security',
+  '/kelola-pos': '/',
+};
+
 const nextConfig: NextConfig = {
   experimental: {
     agentUpgrade: "security",
   },
   basePath: "/isms-jai",
   async redirects() {
-    return ROOT_REDIRECT_PATHS.map((path) => ({
-      source: path,
-      basePath: false,
-      destination: path === '/' ? '/isms-jai' : `/isms-jai${path}`,
-      permanent: false,
-    }));
+    return [
+      ...ROOT_REDIRECT_PATHS.map((path) => ({
+        source: path,
+        basePath: false as const,
+        destination: path === '/' ? '/isms-jai' : `/isms-jai${path}`,
+        permanent: false,
+      })),
+      ...Object.entries(LEGACY_REDIRECTS).map(([source, target]) => ({
+        source,
+        basePath: false as const,
+        destination: target === '/' ? '/isms-jai' : `/isms-jai${target}`,
+        permanent: false,
+      })),
+    ];
   },
   // NEXT_DIST_DIR=.next-verify npm run build → a check build in its own
   // folder, so it doesn't replace the files a running `next start` is serving.

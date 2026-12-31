@@ -14,7 +14,7 @@ const KINDS = ['visitor', 'vendor', 'supplier', 'affiliate', 'special_area', 'ph
 type Kind = (typeof KINDS)[number]
 const KIND_LABEL: Record<Kind, string> = { visitor: 'Visitor', vendor: 'Vendor', supplier: 'Supplier', affiliate: 'Affiliate', special_area: 'Special Area', photography: 'Photography' }
 type Station = 'lobby' | 'security'
-const STATION_LABEL: Record<Station, string> = { security: 'Pos Security', lobby: 'Admin Lobby' }
+const STATION_LABEL: Record<Station, string> = { security: 'Security', lobby: 'Security' }
 
 type Recap = {
   year: number; month: number; total: number
@@ -97,8 +97,8 @@ export function GuestRecapPanel() {
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
               {[
                 ['Total tamu', data.total, period],
-                ['Pos Security', data.byStation.security, 'terdaftar di pos'],
-                ['Admin Lobby', data.byStation.lobby, 'terdaftar di lobby'],
+                ['Security', data.byStation.security, 'terdaftar di Security'],
+                ['Security (data lama)', data.byStation.lobby, 'terdaftar di Security'],
                 ['Hari tersibuk', data.busiestDay ? data.busiestDay.count : 0, data.busiestDay ? new Date(`${data.busiestDay.date}T00:00:00`).toLocaleDateString('id-ID', { day: 'numeric', month: 'long' }) : 'belum ada tamu'],
               ].map(([label, value, hint]) => (
                 <div key={label as string} className="rounded-xl border border-border bg-secondary/30 px-4 py-3">

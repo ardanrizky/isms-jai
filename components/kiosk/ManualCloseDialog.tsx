@@ -1,7 +1,7 @@
 // components/kiosk/ManualCloseDialog.tsx
 'use client'
 
-// "Tutup Manual" at Admin Lobby and Pos Security: a visit whose card can't be
+// "Tutup Manual" at Security: a visit whose card can't be
 // scanned back — lost, the guest left with it, a wrong number recorded — is
 // closed by hand, with the reason, instead of deleting the record. Every card
 // on it is freed; the reason and who closed it stay on the record

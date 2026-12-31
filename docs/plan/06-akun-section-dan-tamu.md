@@ -1,6 +1,6 @@
 # 06 — Akun per Section & Pre-Registration Tamu/Vendor/Affiliate
 
-Status: Belum mulai
+Status: Selesai (2026-12-31)
 Prioritas: 6 (susah)
 Estimasi: 4–7 hari
 Pemilik saran: A+B (A untuk UI form, B untuk schema/API)
@@ -55,12 +55,24 @@ Setiap section/departemen (contoh `PGA/IR`, `PGA/QSA`, `PGA/HR`, dst.) punya aku
 - [ ] Batas tamu wajib diinput section vs tetap diinput security (Pak Hayu).
 - [ ] Format username/email akun section.
 
+## Catatan implementasi (2026-12-31)
+
+- Migrasi `db/migrations/0051_section_accounts_and_guest_scope.sql`:
+  - role `section` di `admins`, kolom `department_id`, `section_id`, `guest_type` di `vendor_registrations`.
+  - akun section dibuat otomatis untuk semua section yang ada, username `section.<dept-slug>.<section-slug>`, password awal `Section#2026`.
+- Login: jenis akun `Departemen / Section` di halaman login, scope dept + section harus cocok dengan akun.
+- Laman `/section` (role `section`): form pre-registrasi Visitor/Vendor/Affiliate + daftar tamu section sendiri (terfilter di API).
+- API `/api/vendor-registrations`: role `section` hanya melihat dan membuat data untuk section-nya sendiri; data masuk `pending_approval` sehingga diverifikasi Security di `/security`.
+- Security tetap melihat semua tamu, detail tamu menampilkan asal departemen/section dan tipe tamu.
+- Kelola Admin mendukung pembuatan akun role Section (wajib pilih departemen + section).
+- Dokumen section (task 07) dan QR/barcode tamu belum dikerjakan.
+
 ## Checkpoint
 
-- [ ] Desain schema disetujui
-- [ ] Migrasi + role section
-- [ ] Form pre-registration (3 tipe)
-- [ ] Scoping API per section
-- [ ] UI Security cek kedatangan
-- [ ] Test & verifikasi
+- [x] Desain schema disetujui
+- [x] Migrasi + role section
+- [x] Form pre-registration (3 tipe)
+- [x] Scoping API per section
+- [x] UI Security cek kedatangan
+- [x] Test & verifikasi
 - [ ] Commit + update `checkpoint.md`

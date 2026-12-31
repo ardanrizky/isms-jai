@@ -15,7 +15,7 @@ import { API_BASE_PATH } from '@/lib/config'
 import type { LoginAccountType, LoginScope } from '@/lib/login-scope'
 
 // 'approver': only "Persetujuan Saya" — never an admin (see sessionUser below).
-export type AdminRole = 'ism_admin' | 'lobby' | 'security' | 'approver' | 'it'
+export type AdminRole = 'ism_admin' | 'lobby' | 'security' | 'approver' | 'it' | 'section'
 
 export type AdminUser = {
   id: number

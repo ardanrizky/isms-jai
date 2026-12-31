@@ -1,37 +1,42 @@
 // components/kiosk/guest-form-fields.tsx
 //
-// Pieces shared by Pos Security (SecurityView) and the Lobby (LobbyView):
+// Pieces shared by the Security kiosk (LobbyView) forms:
 // extra people on one registration, the "scheduled guests" banner and the
 // KTP (identity card) check status.
 'use client'
 
-import { useMemo } from 'react'
-import { UserPlus, X } from 'lucide-react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
+import { CalendarDays, ChevronLeft, ChevronRight, UserPlus, X } from 'lucide-react'
 import { inputClass, labelClass, type CompanyHistory, type Registration } from '@/components/kiosk/kiosk-shared'
+import { MONTH_LABELS } from '@/lib/period-filter'
 
-export type IdType = 'ktp' | 'sim' | 'paspor'
+export type IdType = 'ktp' | 'sim' | 'paspor' | 'lainnya'
 
 export function detectIdType(raw: string): IdType {
   const upper = (raw || '').trim().toUpperCase()
   if (upper.startsWith('SIM')) return 'sim'
   if (upper.startsWith('PASPOR') || upper.startsWith('PASSPORT')) return 'paspor'
+  if (upper.startsWith('LAINNYA')) return 'lainnya'
   return 'ktp'
 }
 
 export function extractIdNumber(raw: string): string {
   const clean = (raw || '').trim()
-  return clean.replace(/^(SIM|PASPOR|PASSPORT)[:\s-]*/i, '')
+  return clean.replace(/^(SIM|PASPOR|PASSPORT|LAINNYA)[:\s-]*/i, '')
 }
 
 export function formatIdCardValue(idType: IdType, idNumber: string): string {
   const clean = idNumber.trim()
   if (idType === 'sim') return `SIM: ${clean}`
   if (idType === 'paspor') return `Paspor: ${clean}`
+  if (idType === 'lainnya') return clean ? `Lainnya: ${clean}` : 'Lainnya'
   return clean.replace(/\D/g, '')
 }
 
 export function validateGuestId(idType: IdType, idNumber: string, label = 'Nomor identitas'): string | null {
   const clean = idNumber.trim()
+  if (idType === 'lainnya') return null
   if (!clean) return `${label} wajib diisi.`
   if (idType === 'ktp') {
     const digits = clean.replace(/\D/g, '')
@@ -53,11 +58,47 @@ export function validateGuestId(idType: IdType, idNumber: string, label = 'Nomor
 
 export type CompanionInput = { name: string; idNo: string; idType?: IdType }
 
+const ID_TYPE_OPTIONS: Array<{ value: IdType; label: string }> = [
+  { value: 'ktp', label: 'KTP' },
+  { value: 'sim', label: 'SIM' },
+  { value: 'paspor', label: 'PASPOR' },
+  { value: 'lainnya', label: 'LAINNYA' },
+]
+
+export function IdTypeSelector({
+  value,
+  onChange,
+}: {
+  value: IdType
+  onChange: (type: IdType) => void
+}) {
+  return (
+    <div role="group" aria-label="Jenis kartu identitas" className="grid w-full grid-cols-4 gap-1 rounded-xl border border-border/70 bg-secondary/50 p-1">
+      {ID_TYPE_OPTIONS.map((option) => (
+        <button
+          key={option.value}
+          type="button"
+          aria-pressed={value === option.value}
+          onClick={() => onChange(option.value)}
+          className={`min-w-0 rounded-lg px-1.5 py-1.5 text-[10px] font-bold leading-none tracking-wide transition ${
+            value === option.value
+              ? 'bg-primary text-primary-foreground shadow-sm'
+              : 'text-muted-foreground hover:bg-card hover:text-foreground'
+          }`}
+        >
+          {option.label}
+        </button>
+      ))}
+    </div>
+  )
+}
+
 const normalizeGuestName = (value: string) => value.trim().replace(/\s+/g, ' ').toLowerCase()
 
 const normalizeGuestId = (idType: IdType | undefined, idNo: string) => {
   const clean = idNo.trim()
   if (!clean) return ''
+  if (idType === 'lainnya') return clean.replace(/[\s-]/g, '').toUpperCase()
   return formatIdCardValue(idType ?? 'ktp', clean).replace(/[\s-]/g, '').toUpperCase()
 }
 
@@ -308,6 +349,228 @@ export function ScheduledGuestsBanner({ registrations }: { registrations: Regist
 }
 
 export const formatVisitDate = (value: string) => value.split('-').reverse().join('/')
+
+export const formatVisitDateLong = (value: string) => {
+  const [year, month, day] = value.split('-')
+  if (!year || !month || !day) return value
+  const monthLabel = MONTH_LABELS[Number(month) - 1]
+  return monthLabel ? `${Number(day)} ${monthLabel} ${year}` : value
+}
+
+const WEEKDAY_LABELS = ['Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min']
+
+const parseVisitDateValue = (value: string): Date | null => {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value)
+  if (!match) return null
+  const date = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]))
+  return Number.isNaN(date.getTime()) ? null : date
+}
+
+const toVisitDateValue = (date: Date) =>
+  `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
+
+export function VisitDateField({
+  value,
+  onChange,
+  ariaLabel = 'Tanggal kunjungan',
+}: {
+  value: string
+  onChange: (value: string) => void
+  ariaLabel?: string
+}) {
+  const [open, setOpen] = useState(false)
+  const [viewMonth, setViewMonth] = useState(() => {
+    const base = parseVisitDateValue(value) ?? new Date()
+    return new Date(base.getFullYear(), base.getMonth(), 1)
+  })
+  const [position, setPosition] = useState<{ top: number; left: number } | null>(null)
+  const triggerRef = useRef<HTMLButtonElement>(null)
+  const popupRef = useRef<HTMLDivElement>(null)
+  const selectedDate = parseVisitDateValue(value)
+  const today = new Date()
+  const todayValue = toVisitDateValue(today)
+  const selectedValue = selectedDate ? toVisitDateValue(selectedDate) : ''
+
+  const days = useMemo(() => {
+    const year = viewMonth.getFullYear()
+    const month = viewMonth.getMonth()
+    const firstWeekday = (new Date(year, month, 1).getDay() + 6) % 7
+    const start = new Date(year, month, 1 - firstWeekday)
+    return Array.from({ length: 42 }, (_, index) => {
+      const date = new Date(start.getFullYear(), start.getMonth(), start.getDate() + index)
+      return { date, value: toVisitDateValue(date), inMonth: date.getMonth() === month }
+    })
+  }, [viewMonth])
+
+  const openCalendar = () => {
+    const base = selectedDate ?? new Date()
+    setViewMonth(new Date(base.getFullYear(), base.getMonth(), 1))
+    setPosition(null)
+    setOpen(true)
+  }
+
+  useEffect(() => {
+    if (!open) return
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target as Node
+      if (popupRef.current?.contains(target) || triggerRef.current?.contains(target)) return
+      setOpen(false)
+    }
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return
+      setOpen(false)
+      triggerRef.current?.focus()
+    }
+    document.addEventListener('pointerdown', onPointerDown)
+    document.addEventListener('keydown', onKeyDown)
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown)
+      document.removeEventListener('keydown', onKeyDown)
+    }
+  }, [open])
+
+  useLayoutEffect(() => {
+    if (!open) return
+    const updatePosition = () => {
+      const trigger = triggerRef.current
+      const popup = popupRef.current
+      if (!trigger || !popup) return
+      const rect = trigger.getBoundingClientRect()
+      const gap = 8
+      const width = popup.offsetWidth
+      const height = popup.offsetHeight
+      const left = Math.min(Math.max(gap, rect.left), Math.max(gap, window.innerWidth - width - gap))
+      const below = rect.bottom + gap
+      const top = below + height > window.innerHeight - gap && rect.top - height - gap >= gap
+        ? rect.top - height - gap
+        : below
+      setPosition({ top, left })
+    }
+    updatePosition()
+    window.addEventListener('resize', updatePosition)
+    window.addEventListener('scroll', updatePosition, true)
+    return () => {
+      window.removeEventListener('resize', updatePosition)
+      window.removeEventListener('scroll', updatePosition, true)
+    }
+  }, [open, viewMonth])
+
+  const pickDate = (nextValue: string) => {
+    onChange(nextValue)
+    setOpen(false)
+  }
+
+  const shiftMonth = (delta: number) => {
+    setViewMonth((current) => new Date(current.getFullYear(), current.getMonth() + delta, 1))
+  }
+
+  return (
+    <>
+      <button
+        ref={triggerRef}
+        type="button"
+        aria-label={ariaLabel}
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        onClick={() => (open ? setOpen(false) : openCalendar())}
+        className={`flex h-10 w-full items-center justify-between gap-3 rounded-xl border border-input bg-card px-3.5 text-left text-sm text-foreground outline-none transition hover:border-primary/50 focus-visible:border-ring focus-visible:ring-4 focus-visible:ring-ring/15 ${open ? 'border-ring ring-4 ring-ring/15' : ''}`}
+      >
+        <span className={`tabular-nums ${value ? '' : 'text-muted-foreground'}`}>
+          {value ? formatVisitDateLong(value) : 'Pilih tanggal kunjungan'}
+        </span>
+        <span className={`grid size-7 shrink-0 place-items-center rounded-lg transition ${open ? 'bg-primary text-primary-foreground' : 'bg-secondary/60 text-muted-foreground'}`}>
+          <CalendarDays className="size-4" />
+        </span>
+      </button>
+
+      {open && typeof document !== 'undefined' && createPortal(
+        <div
+          ref={popupRef}
+          role="dialog"
+          aria-label={ariaLabel}
+          style={{ top: position?.top ?? -9999, left: position?.left ?? -9999 }}
+          className="fixed z-[90] w-[18rem] max-w-[calc(100vw-1rem)] overflow-hidden rounded-2xl border border-border bg-popover text-popover-foreground shadow-2xl shadow-black/15"
+        >
+          <div className="flex items-center justify-between gap-2 border-b border-border bg-secondary/30 px-3 py-2.5">
+            <button
+              type="button"
+              onClick={() => shiftMonth(-1)}
+              aria-label="Bulan sebelumnya"
+              className="grid size-8 place-items-center rounded-lg border border-border bg-card text-foreground transition hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
+            >
+              <ChevronLeft className="size-4" />
+            </button>
+            <div className="text-center">
+              <p className="font-display text-sm font-bold leading-none text-foreground">
+                {MONTH_LABELS[viewMonth.getMonth()]} {viewMonth.getFullYear()}
+              </p>
+              <p className="mt-1 text-[10px] font-medium uppercase tracking-[0.14em] text-muted-foreground">Pilih tanggal</p>
+            </div>
+            <button
+              type="button"
+              onClick={() => shiftMonth(1)}
+              aria-label="Bulan berikutnya"
+              className="grid size-8 place-items-center rounded-lg border border-border bg-card text-foreground transition hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
+            >
+              <ChevronRight className="size-4" />
+            </button>
+          </div>
+
+          <div className="p-3">
+            <div className="mb-1.5 grid grid-cols-7 gap-1">
+              {WEEKDAY_LABELS.map((label) => (
+                <span key={label} className="grid h-7 place-items-center text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+                  {label}
+                </span>
+              ))}
+            </div>
+            <div className="grid grid-cols-7 gap-1">
+              {days.map(({ date, value: dayValue, inMonth }) => {
+                const isSelected = dayValue === selectedValue
+                const isToday = dayValue === todayValue
+                return (
+                  <button
+                    key={dayValue}
+                    type="button"
+                    onClick={() => pickDate(dayValue)}
+                    aria-label={formatVisitDateLong(dayValue)}
+                    aria-pressed={isSelected}
+                    aria-current={isToday ? 'date' : undefined}
+                    className={`grid h-9 place-items-center rounded-xl text-xs font-medium tabular-nums transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40 ${
+                      isSelected
+                        ? 'bg-primary text-primary-foreground shadow-md shadow-primary/25'
+                        : isToday
+                          ? 'border border-primary/40 bg-primary/10 font-bold text-primary hover:bg-primary/15'
+                          : inMonth
+                            ? 'text-foreground hover:bg-secondary'
+                            : 'text-muted-foreground/45 hover:bg-secondary/60'
+                    }`}
+                  >
+                    {date.getDate()}
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+
+          <div className="flex items-center justify-between gap-2 border-t border-border bg-secondary/20 px-3 py-2.5">
+            <span className="truncate text-[11px] font-medium text-muted-foreground tabular-nums">
+              {value ? formatVisitDateLong(value) : 'Belum dipilih'}
+            </span>
+            <button
+              type="button"
+              onClick={() => pickDate(todayValue)}
+              className="shrink-0 rounded-lg px-2.5 py-1.5 text-[11px] font-bold text-primary transition hover:bg-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
+            >
+              Hari ini
+            </button>
+          </div>
+        </div>,
+        document.body,
+      )}
+    </>
+  )
+}
 
 export function idStatusText(r: Registration): string {
   if (!r.id_verified_at) return 'Belum diverifikasi'

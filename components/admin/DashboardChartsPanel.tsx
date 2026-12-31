@@ -142,7 +142,7 @@ export function DashboardChartsPanel({ charts }: { charts?: DashboardChartsData 
               <TrendingUp className="size-4 text-[color:var(--p-600)]" />
               Tren Kunjungan Tamu (7 Hari)
             </h3>
-            <p className="mt-0.5 text-xs text-muted-foreground">Perbandingan Kiosk Lobby vs Pos Security</p>
+            <p className="mt-0.5 text-xs text-muted-foreground">Perbandingan Kiosk Lobby vs Security</p>
           </div>
           <div className="flex items-center gap-2 text-[10px] font-medium text-muted-foreground">
             <span className="inline-flex items-center gap-1"><span className="size-2 rounded-sm bg-[#0f5c43]" />Lobby</span>
@@ -165,7 +165,7 @@ export function DashboardChartsPanel({ charts }: { charts?: DashboardChartsData 
                   <div
                     className="w-2.5 rounded-t-sm bg-[#84cc16] transition-all duration-500"
                     style={{ height: `${Math.max(d.security > 0 ? 10 : 3, secH)}%` }}
-                    title={`${d.day} · Pos Security: ${d.security}`}
+                    title={`${d.day} · Security: ${d.security}`}
                   />
                 </div>
                 <span className="font-mono text-[10px] text-muted-foreground">{d.day}</span>

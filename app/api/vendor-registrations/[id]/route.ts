@@ -1,5 +1,4 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { stationOffMessage } from '@/lib/kiosk-stations'
 import { getKioskAdminFromRequest } from '@/lib/auth'
 import { query, withTransaction } from '@/lib/db'
 import { parseVisitDate } from '@/lib/visit-date'
@@ -10,7 +9,7 @@ import { lobbyCardProblem, normalizeCardNo } from '@/lib/card-ranges'
 type EntryPath = 'security' | 'lobby_affiliate'
 type Stage = 'pending_approval' | 'active' | 'closed'
 type CardType = 'visitor' | 'vendor' | 'supplier' | 'affiliate' | 'special_area' | 'photography'
-// The cards Pos Security hands out at approval.
+// The cards Security hands out at approval.
 type SecurityCardType = 'visitor' | 'vendor' | 'supplier'
 // The Lobby cards a guest can swap into.
 type SwapCardType = 'visitor' | 'vendor'
@@ -125,9 +124,6 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
   if (!/^\d+$/.test(id)) return NextResponse.json({ message: 'ID tidak valid.' }, { status: 400 })
   const session = getKioskAdminFromRequest(request)
   if (!session) return NextResponse.json({ message: 'Unauthorized.' }, { status: 401 })
-  // A post that is switched off (Pengaturan Pos) can't change guest data.
-  const off = await stationOffMessage(session.role)
-  if (off) return NextResponse.json({ message: off }, { status: 403 })
 
   try {
     const body = await request.json() as {
@@ -180,11 +176,11 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
         return NextResponse.json({ registration: updated })
       }
 
-      // KTP check is Pos Security's job (the ISM Admin may too).
+      // KTP check is Security's job (the ISM Admin may too).
       case 'verifyId':
       case 'returnId': {
-        if (session.role !== 'security' && session.role !== 'ism_admin') {
-          return NextResponse.json({ message: 'Verifikasi KTP hanya dilakukan oleh Pos Security.' }, { status: 403 })
+        if (session.role !== 'security' && session.role !== 'lobby' && session.role !== 'ism_admin') {
+          return NextResponse.json({ message: 'Verifikasi KTP hanya dilakukan oleh Security.' }, { status: 403 })
         }
         if (body.action === 'verifyId') {
           const result = await query<VendorRegistrationRow>(
@@ -355,9 +351,6 @@ export async function DELETE(request: NextRequest, { params }: { params: Promise
   if (!/^\d+$/.test(id)) return NextResponse.json({ message: 'ID tidak valid.' }, { status: 400 })
   const session = getKioskAdminFromRequest(request)
   if (!session) return NextResponse.json({ message: 'Unauthorized.' }, { status: 401 })
-  // A post that is switched off (Pengaturan Pos) can't change guest data.
-  const off = await stationOffMessage(session.role)
-  if (off) return NextResponse.json({ message: off }, { status: 403 })
 
   try {
     const result = await query<{ id: number; full_name: string }>('DELETE FROM vendor_registrations WHERE id = $1 RETURNING id, full_name', [id])

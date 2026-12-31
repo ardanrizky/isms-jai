@@ -106,7 +106,7 @@ export async function POST(request: NextRequest) {
       await logActivity(session, 'create', 'special_area_request', id, `Mengajukan ijin masuk area special "${area}" untuk "${requesterName}"`)
     }
     // Info in the ISM Admin bell; a failed e-mail shows live under "Perlu tindakan" instead.
-    const sourceLabel = session ? (session.role === 'security' ? 'Pos Security' : session.role === 'lobby' ? 'Lobby' : session.username) : 'Form Aplikasi'
+    const sourceLabel = session ? (session.role === 'security' || session.role === 'lobby' ? 'Security' : session.username) : 'Form Aplikasi'
     await recordNotification({
       kind: 'special_new', category: 'special', historyOnly: !!emailError,
       title: `Izin Area Special baru: ${requesterName}`,
