@@ -1,15 +1,15 @@
 'use client'
 
-import { Fragment, useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
+import { Fragment, useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react'
 import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
-import { Briefcase, Camera, Check, Download, Home, KeyRound, LogOut, Pencil, RotateCcw, ScanLine, ShieldAlert, ShieldCheck, Search, Sparkles, Trash2, Truck, Undo2, User, UserPlus, X } from 'lucide-react'
+import { Briefcase, Camera, Check, ChevronDown, ChevronUp, Download, Home, KeyRound, LogOut, Pencil, RotateCcw, ScanLine, ShieldAlert, ShieldCheck, Search, Sparkles, Trash2, Truck, Undo2, User, UserPlus, X } from 'lucide-react'
 import { useAuth } from '@/context/AuthContext'
 import { API_BASE_PATH } from '@/lib/config'
 import { useEscapeClose } from '@/hooks/useEscapeClose'
 import { useGuestHistory } from '@/components/kiosk/use-guest-history'
 import { ActiveCardsWidget } from '@/components/kiosk/ActiveCardsWidget'
-import { ScanCardBox } from '@/components/kiosk/ScanCardBox'
+import { ScanCardBox, type ExternalScanEvent } from '@/components/kiosk/ScanCardBox'
 import { ReturnCardDialog } from '@/components/kiosk/ReturnCardDialog'
 import { ManualCloseDialog } from '@/components/kiosk/ManualCloseDialog'
 import { lobbyCardProblem, lobbyCardRangeText, type LobbyCardKind } from '@/lib/card-ranges'
@@ -24,6 +24,9 @@ import { ClearFieldButton, CompanionsField, CompanyHistoryAlert, DuplicateIdPopu
 import { downloadExcel } from '@/lib/excel-export'
 import { MONTH_LABELS } from '@/lib/period-filter'
 import { CARD_BARCODE_FIELD, SECURITY_CARD_LABEL, formatDateTime, formatTimeParts, holdsSecurityCard, isRepeatScan, markScanned, inputClass, labelClass, useKioskAutoRefresh, usePermitCards, type Registration } from '@/components/kiosk/kiosk-shared'
+import { buildRegistrationScanEntry, resolveCardInfo, SECURITY_REGISTRATION_CONTEXTS, type ScanHistoryEntry, type SecurityRegistrationContext } from '@/lib/kiosk-scan-history'
+import { buildEditablePicOptions, OTHERS_OPTION_VALUE, resolveDropdownOrOtherState, resolveFinalDropdownValue, resolveMasterOnlySelection, type KioskGuestOption } from '@/lib/kiosk-guest-options'
+import { KioskSelect } from '@/components/kiosk/KioskSelect'
 
 // A card the Lobby takes back: the two it swaps into (Visitor, Vendor) and, on
 // older rows, a Special Area or Photography card.
@@ -73,14 +76,8 @@ const QUICK_CARD_ICON: Record<QuickCardType, typeof UserPlus> = {
   supplier: Truck,
 }
 
-type RegistrationContext = 'all' | 'lobby' | 'waiting_security' | 'holding_lobby' | 'closed'
-const REGISTRATION_CONTEXTS: { value: RegistrationContext; label: string }[] = [
-  { value: 'all', label: 'Semua' },
-  { value: 'lobby', label: 'Pendaftaran Lobby' },
-  { value: 'waiting_security', label: 'Menunggu dari Security' },
-  { value: 'holding_lobby', label: 'Sedang memakai kartu Lobby' },
-  { value: 'closed', label: 'Kunjungan selesai' },
-]
+type RegistrationContext = SecurityRegistrationContext
+const REGISTRATION_CONTEXTS = SECURITY_REGISTRATION_CONTEXTS
 
 const STAGE_BADGE: Record<string, string> = {
   pending_approval: 'bg-[#fff3d6] text-[#8a6100]',
@@ -111,13 +108,75 @@ function statusOf(r: Registration): { key: string; label: string } {
   return { key: 'visitor', label: 'Kartu Visitor' }
 }
 
-function QuickCardModal({ cardType, station, initialBarcode = '', onClose, onSaved }: { cardType: QuickCardType; station: 'lobby' | 'security'; initialBarcode?: string; onClose: () => void; onSaved: () => void }) {
+function DropdownOrOtherField({
+  label,
+  options,
+  selected,
+  custom,
+  onSelectChange,
+  onCustomChange,
+  selectPlaceholder,
+  customPlaceholder,
+  clearLabel,
+  required = true,
+}: {
+  label: string
+  options: KioskGuestOption[]
+  selected: string
+  custom: string
+  onSelectChange: (next: string) => void
+  onCustomChange: (next: string) => void
+  selectPlaceholder: string
+  customPlaceholder: string
+  clearLabel: string
+  required?: boolean
+}) {
+  const showManual = options.length === 0 || selected === OTHERS_OPTION_VALUE
+  const selectOptions = [
+    ...options.map((opt) => ({ value: opt.label, label: opt.label })),
+    { value: OTHERS_OPTION_VALUE, label: 'Others' },
+  ]
+  return (
+    <div className="block">
+      <span className={labelClass}>{label}</span>
+      {options.length > 0 && (
+        <KioskSelect
+          value={selected}
+          options={selectOptions}
+          onChange={(next) => {
+            onSelectChange(next)
+            if (next !== OTHERS_OPTION_VALUE) onCustomChange('')
+          }}
+          placeholder={selectPlaceholder}
+          ariaLabel={label}
+        />
+      )}
+      {showManual && (
+        <div className={`group relative ${options.length > 0 ? 'mt-2' : ''}`}>
+          <input
+            value={custom}
+            onChange={(e) => onCustomChange(e.target.value)}
+            required={required}
+            placeholder={customPlaceholder}
+            aria-label={options.length > 0 ? `${label} (Others)` : label}
+            className={`${inputClass} ${custom ? 'pr-9' : ''}`}
+          />
+          {custom && <ClearFieldButton onClear={() => onCustomChange('')} label={clearLabel} />}
+        </div>
+      )}
+    </div>
+  )
+}
+
+function QuickCardModal({ cardType, station, initialBarcode = '', picOptions = [], purposeOptions = [], onClose, onSaved }: { cardType: QuickCardType; station: 'lobby' | 'security'; initialBarcode?: string; picOptions?: KioskGuestOption[]; purposeOptions?: KioskGuestOption[]; onClose: () => void; onSaved: (registration?: Registration) => void }) {
   const [fullName, setFullName] = useState('')
   const [mainIdType, setMainIdType] = useState<IdType>('ktp')
   const [mainIdNo, setMainIdNo] = useState('')
   const [picJai, setPicJai] = useState('')
-  const [purpose, setPurpose] = useState('')
+  const [purposeSelect, setPurposeSelect] = useState('')
+  const [purposeCustom, setPurposeCustom] = useState('')
   const [companyRemark, setCompanyRemark] = useState('')
+  const [vehiclePlate, setVehiclePlate] = useState('')
   const [visitDate, setVisitDate] = useState(() => todayVisitDate())
   const [companions, setCompanions] = useState<Array<{ name: string; idNo: string; idType: IdType; barcode?: string }>>([])
   const [barcode, setBarcode] = useState(initialBarcode)
@@ -129,6 +188,7 @@ function QuickCardModal({ cardType, station, initialBarcode = '', onClose, onSav
   const dismissedCompanyRef = useRef<string | null>(null)
   // Affiliate guests are registered without an identity card or PIC JAI.
   const isAffiliate = cardType === 'affiliate'
+  const purpose = resolveFinalDropdownValue(purposeSelect, purposeCustom, purposeOptions.length)
 
   useEffect(() => {
     if (nameQuery.trim().length < 1) {
@@ -166,9 +226,10 @@ function QuickCardModal({ cardType, station, initialBarcode = '', onClose, onSav
   }, [companyRemark, lookupCompany, searchCompanies, setCompanyInfo])
 
   useEffect(() => {
-    if (!companyInfo?.picJai || companyInfo.picJai === '-' || isAffiliate) return
-    setPicJai((v) => v || companyInfo.picJai)
-  }, [companyInfo, isAffiliate])
+    if (!companyInfo?.picJai || companyInfo.picJai === '-' || isAffiliate || picJai) return
+    const matched = resolveMasterOnlySelection(companyInfo.picJai, picOptions)
+    if (matched) setPicJai(matched)
+  }, [companyInfo, isAffiliate, picJai, picOptions])
 
   // Sinkronkan NIK saat nama persis cocok dengan histori, termasuk setelah
   // pencarian debounce selesai (mis. nama diganti dari tamu lain).
@@ -232,7 +293,10 @@ function QuickCardModal({ cardType, station, initialBarcode = '', onClose, onSav
         setMainIdType(detectIdType(match.id_card))
         setMainIdNo(extractIdNumber(match.id_card))
       }
-      if (!picJai && !isAffiliate) setPicJai(match.pic_jai)
+      if (!picJai && !isAffiliate && match.pic_jai && match.pic_jai !== '-') {
+        const matched = resolveMasterOnlySelection(match.pic_jai, picOptions)
+        if (matched) setPicJai(matched)
+      }
       if (!companyRemark) setCompanyRemark(match.company_remark)
     }
   }
@@ -351,7 +415,7 @@ function QuickCardModal({ cardType, station, initialBarcode = '', onClose, onSav
         return
       }
       if (!picJai.trim()) {
-        setError('PIC JAI yang ditemui wajib diisi.')
+        setError(picOptions.length === 0 ? 'Daftar PIC JAI belum diisi Admin ISMS.' : 'PIC JAI yang ditemui wajib dipilih.')
         return
       }
     }
@@ -433,6 +497,7 @@ function QuickCardModal({ cardType, station, initialBarcode = '', onClose, onSav
         picJai: isAffiliate ? '-' : picJai.trim(),
         purpose: purpose.trim(),
         companyRemark: companyRemark.trim(),
+        vehiclePlate: vehiclePlate.trim() || null,
         visitDate,
         companions: formattedCompanions,
         cardType,
@@ -448,7 +513,7 @@ function QuickCardModal({ cardType, station, initialBarcode = '', onClose, onSav
       })
       const data = await res.json().catch(() => null)
       if (!res.ok) { setError(data?.message ?? 'Gagal menyimpan.'); return }
-      onSaved()
+      onSaved(data?.registration)
       onClose()
     } catch {
       setError('Tidak dapat menghubungi server.')
@@ -773,35 +838,46 @@ function QuickCardModal({ cardType, station, initialBarcode = '', onClose, onSav
                   />
                 )}
 
-                {/* PIC JAI yang Ditemui (kecuali Affiliate) */}
+                {/* PIC JAI yang Ditemui (kecuali Affiliate) — hanya dari daftar master PIC */}
                 {!isAffiliate && (
-                  <label className="block">
+                  <div className="block">
                     <span className={labelClass}>PIC JAI yang Ditemui</span>
-                    <div className="group relative">
-                      <input
-                        value={picJai}
-                        onChange={(e) => setPicJai(e.target.value)}
-                        required
-                        placeholder="Nama PIC atau departemen di JAI..."
-                        className={`${inputClass} ${picJai ? 'pr-9' : ''}`}
-                      />
-                      {picJai && <ClearFieldButton onClear={() => setPicJai('')} label="Hapus PIC JAI" />}
-                    </div>
-                  </label>
+                    <KioskSelect
+                      value={picJai}
+                      options={picOptions.map((opt) => ({ value: opt.label, label: opt.label }))}
+                      onChange={setPicJai}
+                      placeholder="Pilih PIC JAI..."
+                      emptyMessage="Belum ada daftar PIC JAI (atur di menu Admin ISMS)"
+                      ariaLabel="PIC JAI yang Ditemui"
+                    />
+                  </div>
                 )}
 
                 {/* 4. Tujuan */}
+                <DropdownOrOtherField
+                  label="Tujuan"
+                  options={purposeOptions}
+                  selected={purposeSelect}
+                  custom={purposeCustom}
+                  onSelectChange={setPurposeSelect}
+                  onCustomChange={setPurposeCustom}
+                  selectPlaceholder="Pilih tujuan kunjungan..."
+                  customPlaceholder="Keperluan / tujuan kunjungan..."
+                  clearLabel="Hapus tujuan kunjungan"
+                />
+
+                {/* Nomor Polisi Kendaraan (Opsional — semua kategori tamu) */}
                 <label className="block">
-                  <span className={labelClass}>Tujuan</span>
+                  <span className={labelClass}>Nomor Polisi Kendaraan (Opsional)</span>
                   <div className="group relative">
                     <input
-                      value={purpose}
-                      onChange={(e) => setPurpose(e.target.value)}
-                      required
-                      placeholder="Keperluan / tujuan kunjungan..."
-                      className={`${inputClass} ${purpose ? 'pr-9' : ''}`}
+                      value={vehiclePlate}
+                      onChange={(e) => setVehiclePlate(e.target.value.toUpperCase())}
+                      maxLength={32}
+                      placeholder="Nomor polisi kendaraan (opsional)"
+                      className={`${inputClass} ${vehiclePlate ? 'pr-9' : ''}`}
                     />
-                    {purpose && <ClearFieldButton onClear={() => setPurpose('')} label="Hapus tujuan kunjungan" />}
+                    {vehiclePlate && <ClearFieldButton onClear={() => setVehiclePlate('')} label="Hapus nomor polisi kendaraan" />}
                   </div>
                 </label>
 
@@ -867,7 +943,7 @@ function QuickCardModal({ cardType, station, initialBarcode = '', onClose, onSav
   )
 }
 
-function DetailPanel({ registration, onClose, onChanged }: { registration: Registration; onClose: () => void; onChanged: () => void }) {
+function DetailPanel({ registration, picOptions = [], purposeOptions = [], isActive = true, onClose, onChanged }: { registration: Registration; picOptions?: KioskGuestOption[]; purposeOptions?: KioskGuestOption[]; isActive?: boolean; onClose: () => void; onChanged: (entry?: ScanHistoryEntry) => void }) {
   const [barcode, setBarcode] = useState('')
   const fromSecurity = holdsSecurityCard(registration)
   // A guest the Lobby registered itself with a Visitor card can only move on to a Vendor card.
@@ -885,11 +961,16 @@ function DetailPanel({ registration, onClose, onChanged }: { registration: Regis
   const [editFullName, setEditFullName] = useState(registration.full_name)
   const [editIdCard, setEditIdCard] = useState(registration.id_card)
   const [editPicJai, setEditPicJai] = useState(registration.pic_jai)
-  const [editPurpose, setEditPurpose] = useState(registration.purpose)
+  const initialPurposeState = resolveDropdownOrOtherState(registration.purpose, purposeOptions)
+  const [editPurposeSelect, setEditPurposeSelect] = useState(initialPurposeState.selected)
+  const [editPurposeCustom, setEditPurposeCustom] = useState(initialPurposeState.custom)
   const [editCompanyRemark, setEditCompanyRemark] = useState(registration.company_remark)
+  const [editVehiclePlate, setEditVehiclePlate] = useState(registration.vehicle_plate ?? '')
   const [editVisitDate, setEditVisitDate] = useState(registration.visit_date ?? '')
   const [editCompanions, setEditCompanions] = useState<CompanionInput[]>(toCompanionInputs(registration))
+  const [memberQuery, setMemberQuery] = useState('')
   const { adminUser } = useAuth()
+  useEscapeClose(isActive && !manualClose, onClose)
   const canCheckId = adminUser?.role === 'security' || adminUser?.role === 'lobby' || adminUser?.role === 'ism_admin'
   const [idBusy, setIdBusy] = useState(false)
   const [editError, setEditError] = useState<string | null>(null)
@@ -925,7 +1006,7 @@ function DetailPanel({ registration, onClose, onChanged }: { registration: Regis
       const data = await res.json().catch(() => null)
       if (!res.ok) { setError(data?.message ?? 'Gagal memproses.'); return }
       markScanned(code)
-      onChanged()
+      onChanged(data?.scanRecord)
       onClose()
     } catch {
       setError('Tidak dapat menghubungi server.')
@@ -939,8 +1020,11 @@ function DetailPanel({ registration, onClose, onChanged }: { registration: Regis
     setEditFullName(registration.full_name)
     setEditIdCard(registration.id_card)
     setEditPicJai(registration.pic_jai)
-    setEditPurpose(registration.purpose)
+    const purposeState = resolveDropdownOrOtherState(registration.purpose, purposeOptions)
+    setEditPurposeSelect(purposeState.selected)
+    setEditPurposeCustom(purposeState.custom)
     setEditCompanyRemark(registration.company_remark)
+    setEditVehiclePlate(registration.vehicle_plate ?? '')
     setEditVisitDate(registration.visit_date ?? '')
     setEditCompanions(toCompanionInputs(registration))
     setEditError(null)
@@ -948,7 +1032,9 @@ function DetailPanel({ registration, onClose, onChanged }: { registration: Regis
   }
 
   const saveEdit = async () => {
-    if (!editFullName.trim() || !editPurpose.trim() || !editCompanyRemark.trim() || (!isAffiliate && (!editIdCard.trim() || !editPicJai.trim()))) {
+    const finalPicJai = isAffiliate ? '-' : editPicJai.trim()
+    const finalPurpose = resolveFinalDropdownValue(editPurposeSelect, editPurposeCustom, purposeOptions.length)
+    if (!editFullName.trim() || !finalPurpose || !editCompanyRemark.trim() || (!isAffiliate && (!editIdCard.trim() || !finalPicJai))) {
       setEditError('Semua field wajib diisi.')
       return
     }
@@ -963,9 +1049,10 @@ function DetailPanel({ registration, onClose, onChanged }: { registration: Regis
           action: 'editDetails',
           fullName: editFullName.trim(),
           idCard: editIdCard.trim(),
-          picJai: editPicJai.trim(),
-          purpose: editPurpose.trim(),
+          picJai: finalPicJai,
+          purpose: finalPurpose,
           companyRemark: editCompanyRemark.trim(),
+          vehiclePlate: editVehiclePlate.trim() || null,
           visitDate: editVisitDate,
           companions: editCompanions,
         }),
@@ -1002,305 +1089,538 @@ function DetailPanel({ registration, onClose, onChanged }: { registration: Regis
   }
 
   const row = (label: string, value: React.ReactNode) => (
-    <div className="grid grid-cols-[160px_1fr] border-b border-border last:border-0">
-      <div className="border-r border-border bg-secondary/40 px-4 py-3 text-sm font-semibold text-foreground">{label}</div>
-      <div className="px-4 py-3 text-sm font-medium text-foreground">{value}</div>
+    <div className="flex items-start justify-between gap-3 border-b border-border/70 py-2 last:border-0">
+      <span className="shrink-0 text-xs font-semibold text-muted-foreground">{label}</span>
+      <span className="min-w-0 break-words text-right text-xs font-medium text-foreground">{value}</span>
     </div>
   )
 
+  const companionsList = registration.companions ?? []
+  const totalGuests = 1 + companionsList.length
+  const mainCardInfo = resolveCardInfo(registration)
+  const allMembers = [
+    {
+      index: 1,
+      roleLabel: 'Penanggung Jawab',
+      name: registration.full_name,
+      idNo: isAffiliate ? '-' : registration.id_card || '-',
+      cardBarcode: mainCardInfo.cardNumber || null,
+      returnedAt: registration.exit_at,
+    },
+    ...companionsList.map((c, idx) => ({
+      index: idx + 2,
+      roleLabel: `Anggota #${idx + 2}`,
+      name: c.name,
+      idNo: isAffiliate ? '-' : c.id_no || '-',
+      cardBarcode: c.card_barcode || null,
+      returnedAt: c.returned_at ?? null,
+    })),
+  ]
+  const cleanMemberQuery = memberQuery.trim().toLowerCase()
+  const filteredMembers = cleanMemberQuery
+    ? allMembers.filter((m) =>
+        m.name.toLowerCase().includes(cleanMemberQuery) ||
+        m.idNo.toLowerCase().includes(cleanMemberQuery) ||
+        (m.cardBarcode ?? '').toLowerCase().includes(cleanMemberQuery) ||
+        `#${m.index}`.includes(cleanMemberQuery)
+      )
+    : allMembers
+
   return (
-    <div className="overflow-hidden rounded-2xl border border-border bg-card shadow-sm">
-      <div className="flex items-center justify-between bg-primary px-5 py-4 text-primary-foreground">
-        <h2 className="text-sm font-bold uppercase tracking-wide">{registration.full_name}</h2>
-        <div className="flex items-center gap-1">
+    <div
+      onClick={(e) => e.stopPropagation()}
+      role="region"
+      aria-label={`Detail kunjungan ${registration.full_name}`}
+      className="overflow-hidden rounded-xl border border-border border-l-4 border-l-primary bg-[#FAF8F4] shadow-sm dark:bg-card"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-primary/15 bg-primary/10 px-4 py-3 sm:px-5">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <h3 className="truncate text-sm font-bold text-foreground sm:text-base">{registration.full_name}</h3>
+          {registration.guest_type && (
+            <span className="rounded-full bg-primary/15 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-primary">
+              {registration.guest_type}
+            </span>
+          )}
+          <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[10px] font-bold ${STAGE_BADGE[status.key]}`}>
+            {status.label}
+          </span>
+        </div>
+        <div className="flex flex-shrink-0 items-center gap-1.5">
           {!editing && (
-            <button type="button" onClick={startEdit} aria-label="Edit data tamu" title="Edit data tamu" className="grid size-7 place-items-center rounded-full text-primary-foreground/70 transition hover:bg-primary-foreground/15 hover:text-primary-foreground">
-              <Pencil className="size-3.5" />
+            <button type="button" onClick={startEdit} aria-label="Edit data tamu" title="Edit data tamu" className="inline-flex items-center gap-1 rounded-lg border border-primary/20 bg-card px-2.5 py-1 text-xs font-semibold text-primary transition hover:bg-primary/10">
+              <Pencil className="size-3.5" />Edit
             </button>
           )}
-          <button type="button" onClick={onClose} aria-label="Tutup" className="grid size-7 place-items-center rounded-full text-primary-foreground/70 transition hover:bg-primary-foreground/15 hover:text-primary-foreground">
+          <button type="button" onClick={onClose} aria-label="Tutup detail" className="grid size-7 place-items-center rounded-full text-muted-foreground transition hover:bg-primary/15 hover:text-foreground">
             <X className="size-4" />
           </button>
         </div>
       </div>
 
-      {editing ? (
-        <div className="flex flex-col gap-3 p-4">
-          <label>
-            <span className={labelClass}>Nama Lengkap</span>
-            <input value={editFullName} onChange={(e) => setEditFullName(e.target.value)} autoFocus className={inputClass} />
-          </label>
-          {!isAffiliate && (
-            <>
-              <label>
-                <span className={labelClass}>Kartu Identitas</span>
-                <input value={editIdCard} onChange={(e) => setEditIdCard(e.target.value)} className={inputClass} />
-              </label>
-              <label>
-                <span className={labelClass}>PIC JAI</span>
-                <input value={editPicJai} onChange={(e) => setEditPicJai(e.target.value)} className={inputClass} />
-              </label>
-            </>
-          )}
-          <label>
-            <span className={labelClass}>Tujuan</span>
-            <input value={editPurpose} onChange={(e) => setEditPurpose(e.target.value)} className={inputClass} />
-          </label>
-          <label>
-            <span className={labelClass}>Keterangan</span>
-            <input value={editCompanyRemark} onChange={(e) => setEditCompanyRemark(e.target.value)} className={inputClass} />
-          </label>
-          <label>
-            <span className={labelClass}>Tanggal Kunjungan</span>
-            <VisitDateField value={editVisitDate} onChange={setEditVisitDate} />
-          </label>
-          <CompanionsField value={editCompanions} onChange={setEditCompanions} />
-          {editError && <p className="rounded-xl border border-destructive/20 bg-destructive/10 px-3 py-2.5 text-xs text-destructive">{editError}</p>}
-          <div className="flex gap-2 pt-1">
-            <button type="button" onClick={() => setEditing(false)} className="flex-1 rounded-xl border border-border bg-card py-2 text-sm font-medium text-foreground transition hover:bg-secondary">Batal</button>
-            <button type="button" disabled={editSaving} onClick={saveEdit} className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-primary py-2 text-sm font-semibold text-primary-foreground transition hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-60">
-              <Check className="size-4" />{editSaving ? 'Menyimpan...' : 'Simpan'}
-            </button>
-          </div>
-        </div>
-      ) : (
-        <>
-          {!isAffiliate && row('Kartu Identitas :', registration.id_card)}
-          {!isAffiliate && row('PIC JAI :', registration.pic_jai)}
-          {row('Tujuan :', registration.purpose)}
-          {registration.department_id && row('Asal Section :', `${registration.department_name ?? ''}${registration.section_name ? ` / ${registration.section_name}` : ''}`)}
-          {registration.guest_type && row('Tipe Tamu :', registration.guest_type[0].toUpperCase() + registration.guest_type.slice(1))}
-          {row('Keterangan :', registration.company_remark)}
-          {registration.visit_date && row('Tgl Kunjungan :', formatVisitDate(registration.visit_date))}
-          {(registration.companions?.length ?? 0) > 0 && row(
-            `Orang Tambahan (${registration.companions!.length}) :`,
-            <div className="max-h-56 space-y-1 overflow-y-auto pr-1 text-xs">
-              {registration.companions!.map((c, idx) => (
-                <div key={idx} className="flex flex-wrap items-center gap-1.5">
-                  <span className="font-semibold text-foreground">#{idx + 2} {c.name}</span>
-                  <span className="text-muted-foreground">({c.id_no})</span>
-                  {c.card_barcode && <span className="rounded bg-secondary px-1.5 py-0.5 font-mono text-[10px] font-semibold text-primary">{c.card_barcode}</span>}
-                </div>
-              ))}
-            </div>,
-          )}
-          {row('Status KTP :', idStatusText(registration))}
-          {row('Status :', status.label)}
-          {row('Jam Masuk :', formatDateTime(registration.entry_at))}
-          {row('Jam Keluar :', formatDateTime(registration.exit_at))}
-          {registration.closed_note && row('Catatan :', registration.closed_note)}
-        </>
-      )}
+      <div className="p-4 sm:p-5">
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
+          {/* Kolom Kiri — Ringkasan Data Kunjungan & Aksi */}
+          <div className="space-y-3 rounded-xl border border-border/80 bg-card p-4 lg:col-span-5">
+              <div>
+                <span className="block text-xs font-bold text-foreground">Ringkasan Data Kunjungan</span>
+                <span className="text-[10px] text-muted-foreground">Identitas perusahaan, PIC, tujuan, waktu, dan aksi kartu</span>
+              </div>
 
-      <div className="p-4">
-        {canCheckId && (
-          <div className="mb-4 flex gap-2">
-            {registration.stage !== 'closed' && !registration.id_verified_at && (
-              <button
-                type="button"
-                disabled={idBusy}
-                onClick={() => idAction('verifyId')}
-                className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-border bg-card py-2 text-xs font-semibold text-foreground transition hover:bg-secondary disabled:opacity-50"
-              >
-                <Check className="size-3.5" />Verifikasi KTP
-              </button>
-            )}
-            {registration.id_verified_at && !registration.id_returned_at && (
-              <button
-                type="button"
-                disabled={idBusy}
-                onClick={() => idAction('returnId')}
-                className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-border bg-card py-2 text-xs font-semibold text-foreground transition hover:bg-secondary disabled:opacity-50"
-              >
-                <Undo2 className="size-3.5" />KTP Dikembalikan
-              </button>
-            )}
+              {editing ? (
+                <div className="flex flex-col gap-3">
+                  <label>
+                    <span className={labelClass}>Nama Lengkap</span>
+                    <input value={editFullName} onChange={(e) => setEditFullName(e.target.value)} autoFocus className={inputClass} />
+                  </label>
+                  {!isAffiliate && (
+                    <>
+                      <label>
+                        <span className={labelClass}>Kartu Identitas</span>
+                        <input value={editIdCard} onChange={(e) => setEditIdCard(e.target.value)} className={inputClass} />
+                      </label>
+                      <div className="block">
+                        <span className={labelClass}>PIC JAI</span>
+                        <KioskSelect
+                          value={editPicJai}
+                          options={buildEditablePicOptions(registration.pic_jai, picOptions)}
+                          onChange={setEditPicJai}
+                          placeholder="Pilih PIC JAI..."
+                          emptyMessage="Belum ada daftar PIC JAI (atur di menu Admin ISMS)"
+                          ariaLabel="PIC JAI"
+                        />
+                      </div>
+                    </>
+                  )}
+                  <DropdownOrOtherField
+                    label="Tujuan"
+                    options={purposeOptions}
+                    selected={editPurposeSelect}
+                    custom={editPurposeCustom}
+                    onSelectChange={setEditPurposeSelect}
+                    onCustomChange={setEditPurposeCustom}
+                    selectPlaceholder="Pilih tujuan kunjungan..."
+                    customPlaceholder="Keperluan / tujuan kunjungan..."
+                    clearLabel="Hapus tujuan kunjungan"
+                  />
+                  <label>
+                    <span className={labelClass}>Keterangan (Perusahaan)</span>
+                    <input value={editCompanyRemark} onChange={(e) => setEditCompanyRemark(e.target.value)} className={inputClass} />
+                  </label>
+                  <label>
+                    <span className={labelClass}>Nomor Polisi Kendaraan (Opsional)</span>
+                    <input value={editVehiclePlate} onChange={(e) => setEditVehiclePlate(e.target.value.toUpperCase())} maxLength={32} placeholder="Nomor polisi kendaraan (opsional)" className={inputClass} />
+                  </label>
+                  <label>
+                    <span className={labelClass}>Tanggal Kunjungan</span>
+                    <VisitDateField value={editVisitDate} onChange={setEditVisitDate} />
+                  </label>
+                  {editError && <p className="rounded-xl border border-destructive/20 bg-destructive/10 px-3 py-2.5 text-xs text-destructive">{editError}</p>}
+                </div>
+              ) : (
+                <>
+                  <div className="rounded-xl border border-border/70 bg-secondary/15 px-3.5 py-1.5">
+                    {!isAffiliate && row('Kartu Identitas', registration.id_card)}
+                    {row('Perusahaan', registration.company_remark)}
+                    {!isAffiliate && row('PIC JAI', registration.pic_jai)}
+                    {row('Tujuan', registration.purpose)}
+                    {row('No. Polisi', registration.vehicle_plate ? <span className="font-mono font-semibold">{registration.vehicle_plate}</span> : '-')}
+                    {row('Tgl Kunjungan', registration.visit_date ? formatVisitDate(registration.visit_date) : '-')}
+                    {registration.department_id && row('Asal Section', `${registration.department_name ?? ''}${registration.section_name ? ` / ${registration.section_name}` : ''}`)}
+                    {row('Status KTP', idStatusText(registration))}
+                    {row('Status', <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-bold ${STAGE_BADGE[status.key]}`}>{status.label}</span>)}
+                    {row('Jam Masuk', formatDateTime(registration.entry_at))}
+                    {row('Jam Keluar', formatDateTime(registration.exit_at))}
+                    {registration.closed_note && row('Catatan', registration.closed_note)}
+                  </div>
+
+                  <div className="pt-1">
+                    {canCheckId && (
+                      <div className="mb-3 flex gap-2">
+                        {registration.stage !== 'closed' && !registration.id_verified_at && (
+                          <button
+                            type="button"
+                            disabled={idBusy}
+                            onClick={() => idAction('verifyId')}
+                            className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-border bg-card py-2 text-xs font-semibold text-foreground transition hover:bg-secondary disabled:opacity-50"
+                          >
+                            <Check className="size-3.5" />Verifikasi KTP
+                          </button>
+                        )}
+                        {registration.id_verified_at && !registration.id_returned_at && (
+                          <button
+                            type="button"
+                            disabled={idBusy}
+                            onClick={() => idAction('returnId')}
+                            className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-border bg-card py-2 text-xs font-semibold text-foreground transition hover:bg-secondary disabled:opacity-50"
+                          >
+                            <Undo2 className="size-3.5" />KTP Dikembalikan
+                          </button>
+                        )}
+                      </div>
+                    )}
+                    {swapOptions.length > 0 && (
+                      <div className="rounded-xl bg-accent/10 p-4">
+                        <p className="mb-2 text-xs font-semibold text-foreground">Tukar ke Kartu Area Kerja</p>
+                        {fromSecurity && (
+                          <p className="mb-2 text-[11px] text-muted-foreground">
+                            Tamu membawa kartu {SECURITY_CARD_LABEL[registration.security_card_type]} Security
+                            {registration.security_card_barcode ? <> (<span className="font-mono font-semibold">{registration.security_card_barcode}</span>)</> : null}.
+                          </p>
+                        )}
+                        <div className="mb-3 flex flex-wrap gap-1.5">
+                          {swapOptions.map((type) => (
+                            <button
+                              key={type}
+                              type="button"
+                              onClick={() => { setSwapTarget(type); swapInputRef.current?.focus() }}
+                              className="rounded-full border px-3 py-1.5 text-[11px] font-semibold transition-all"
+                              style={
+                                swapTarget === type
+                                  ? { background: 'linear-gradient(135deg, var(--p-700), var(--p-600))', color: 'white', borderColor: 'transparent' }
+                                  : { background: 'transparent', color: 'var(--muted-foreground)', borderColor: 'var(--border)' }
+                              }
+                            >
+                              {WORK_AREA_LABEL[type]}
+                            </button>
+                          ))}
+                        </div>
+                        <p className="mb-2 text-[11px] text-muted-foreground">Kartu {WORK_AREA_LABEL[swapTarget]} Lobby bernomor {lobbyCardRangeText(swapTarget)}.</p>
+                        <div className="relative">
+                          <ScanLine className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+                          <input ref={swapInputRef} value={barcode} onChange={(e) => { if (!submittingRef.current) setBarcode(e.target.value) }} onKeyDown={onEnter(() => runAction('swapToWorkArea', swapTarget))} autoFocus placeholder={`Scan barcode kartu ${WORK_AREA_LABEL[swapTarget]}...`} className={`${inputClass} pl-10`} />
+                        </div>
+                        <button type="button" disabled={submitting} onClick={() => runAction('swapToWorkArea', swapTarget)} className="mt-3 w-full rounded-xl bg-primary py-2.5 text-sm font-semibold text-primary-foreground transition hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-60">
+                          {submitting ? 'Memproses...' : 'Tukar Kartu'}
+                        </button>
+                      </div>
+                    )}
+                    {registration.stage === 'active' && registration.entry_path !== 'security' && (registration.current_card_type === 'visitor' || registration.current_card_type === 'supplier') && (() => {
+                      const cardType = registration.current_card_type as 'visitor' | 'supplier'
+                      const expected = registration[CARD_BARCODE_FIELD[cardType]]
+                      const trimmed = barcode.trim()
+                      const matches = trimmed ? trimmed === expected : null
+                      return (
+                        <div className="mt-3 rounded-xl bg-accent/10 p-4">
+                          <p className="mb-2 text-xs font-semibold text-foreground">Kembalikan Kartu {QUICK_CARD_LABEL[cardType].toUpperCase()}</p>
+                          {expected && (
+                            <div className="mb-3 rounded-xl border border-border bg-card px-3 py-2.5">
+                              <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Nomor Kartu Terdaftar</p>
+                              <p className="font-mono text-sm font-bold tracking-wide text-foreground">{expected}</p>
+                            </div>
+                          )}
+                          <div className="relative">
+                            <ScanLine className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+                            <input value={barcode} onChange={(e) => { if (!submittingRef.current) setBarcode(e.target.value) }} onKeyDown={onEnter(() => runAction('returnDirect'))} placeholder={`Scan barcode kartu ${QUICK_CARD_LABEL[cardType]} yang dikembalikan...`} className={`${inputClass} pl-10`} />
+                          </div>
+                          {trimmed && (
+                            matches
+                              ? <p className="mt-2 flex items-center gap-1.5 text-xs font-semibold text-emerald-600"><Check className="size-3.5" />Nomor kartu cocok</p>
+                              : <p className="mt-2 flex items-center gap-1.5 text-xs font-semibold text-destructive"><X className="size-3.5" />Nomor kartu tidak cocok dengan yang terdaftar</p>
+                          )}
+                          <button type="button" disabled={submitting} onClick={() => runAction('returnDirect')} className="mt-3 w-full rounded-xl bg-primary py-2.5 text-sm font-semibold text-primary-foreground transition hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-60">
+                            {submitting ? 'Memproses...' : 'Tutup Pendaftaran'}
+                          </button>
+                        </div>
+                      )
+                    })()}
+                    {holdsWorkCard && (() => {
+                      const cardType = registration.current_card_type as WorkAreaCardType
+                      const expected = registration[WORK_AREA_COLUMN[cardType]]
+                      const trimmed = barcode.trim()
+                      const matches = trimmed ? trimmed === expected : null
+                      return (
+                        <div className="rounded-xl bg-accent/10 p-4">
+                          <p className="mb-2 text-xs font-semibold text-foreground">
+                            Kembalikan Kartu {WORK_AREA_LABEL[cardType]}
+                          </p>
+                          {expected && (
+                            <div className="mb-3 rounded-xl border border-border bg-card px-3 py-2.5">
+                              <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Nomor Kartu Terdaftar</p>
+                              <p className="font-mono text-sm font-bold tracking-wide text-foreground">{expected}</p>
+                            </div>
+                          )}
+                          <div className="relative">
+                            <ScanLine className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+                            <input value={barcode} onChange={(e) => { if (!submittingRef.current) setBarcode(e.target.value) }} onKeyDown={onEnter(() => runAction('returnWorkArea'))} autoFocus placeholder="Scan barcode kartu yang dikembalikan..." className={`${inputClass} pl-10`} />
+                          </div>
+                          {trimmed && (
+                            matches
+                              ? <p className="mt-2 flex items-center gap-1.5 text-xs font-semibold text-emerald-600"><Check className="size-3.5" />Nomor kartu cocok</p>
+                              : <p className="mt-2 flex items-center gap-1.5 text-xs font-semibold text-destructive"><X className="size-3.5" />Nomor kartu tidak cocok dengan yang terdaftar</p>
+                          )}
+                          <button type="button" disabled={submitting} onClick={() => runAction('returnWorkArea')} className="mt-3 w-full rounded-xl bg-primary py-2.5 text-sm font-semibold text-primary-foreground transition hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-60">
+                            {submitting ? 'Memproses...' : registration.entry_path === 'security' ? `Kembalikan ke Kartu ${SECURITY_CARD_LABEL[registration.security_card_type]} Security` : 'Tutup Pendaftaran'}
+                          </button>
+                        </div>
+                      )
+                    })()}
+                    {registration.current_card_type === 'affiliate' && (() => {
+                      const trimmed = barcode.trim()
+                      const matches = trimmed ? trimmed === registration.affiliate_card_barcode : null
+                      return (
+                        <div className="rounded-xl bg-accent/10 p-4">
+                          <p className="mb-2 text-xs font-semibold text-foreground">Kembalikan Kartu AFFILIATE</p>
+                          {registration.affiliate_card_barcode && (
+                            <div className="mb-3 rounded-xl border border-border bg-card px-3 py-2.5">
+                              <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Nomor Kartu Terdaftar</p>
+                              <p className="font-mono text-sm font-bold tracking-wide text-foreground">{registration.affiliate_card_barcode}</p>
+                            </div>
+                          )}
+                          <div className="relative">
+                            <ScanLine className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+                            <input value={barcode} onChange={(e) => { if (!submittingRef.current) setBarcode(e.target.value) }} onKeyDown={onEnter(() => runAction('returnDirect'))} autoFocus placeholder="Scan barcode kartu Affiliate yang dikembalikan..." className={`${inputClass} pl-10`} />
+                          </div>
+                          {trimmed && (
+                            matches
+                              ? <p className="mt-2 flex items-center gap-1.5 text-xs font-semibold text-emerald-600"><Check className="size-3.5" />Nomor kartu cocok</p>
+                              : <p className="mt-2 flex items-center gap-1.5 text-xs font-semibold text-destructive"><X className="size-3.5" />Nomor kartu tidak cocok dengan yang terdaftar</p>
+                          )}
+                          <button type="button" disabled={submitting} onClick={() => runAction('returnDirect')} className="mt-3 w-full rounded-xl bg-primary py-2.5 text-sm font-semibold text-primary-foreground transition hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-60">
+                            {submitting ? 'Memproses...' : 'Tutup Pendaftaran'}
+                          </button>
+                        </div>
+                      )
+                    })()}
+                    {holdsSecurityCard(registration) && (() => {
+                      const trimmed = barcode.trim()
+                      const expected = registration.security_card_barcode
+                      const matches = trimmed && expected ? trimmed === expected : null
+                      const kind = SECURITY_CARD_LABEL[registration.security_card_type]
+                      return (
+                        <div className="rounded-xl bg-accent/10 p-4">
+                          <p className="mb-2 text-xs font-semibold text-foreground">Kembalikan Kartu {kind} Security</p>
+                          {expected && (
+                            <div className="mb-3 rounded-xl border border-border bg-card px-3 py-2.5">
+                              <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Nomor Kartu Terdaftar</p>
+                              <p className="font-mono text-sm font-bold tracking-wide text-foreground">{expected}</p>
+                            </div>
+                          )}
+                          <div className="relative">
+                            <ScanLine className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+                            <input value={barcode} onChange={(e) => { if (!submittingRef.current) setBarcode(e.target.value) }} onKeyDown={onEnter(() => runAction('close'))} autoFocus placeholder={`Scan barcode kartu ${kind} yang dikembalikan...`} className={`${inputClass} pl-10`} />
+                          </div>
+                          {trimmed && (
+                            matches
+                              ? <p className="mt-2 flex items-center gap-1.5 text-xs font-semibold text-emerald-600"><Check className="size-3.5" />Nomor kartu cocok</p>
+                              : <p className="mt-2 flex items-center gap-1.5 text-xs font-semibold text-destructive"><X className="size-3.5" />Nomor kartu tidak cocok dengan yang terdaftar</p>
+                          )}
+                          <button type="button" disabled={submitting} onClick={() => runAction('close')} className="mt-3 w-full rounded-xl bg-primary py-2.5 text-sm font-semibold text-primary-foreground transition hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-60">
+                            {submitting ? 'Memproses...' : 'Tutup Pendaftaran'}
+                          </button>
+                        </div>
+                      )
+                    })()}
+                    {registration.stage === 'pending_approval' && (() => {
+                      const kind = SECURITY_CARD_LABEL[registration.security_card_type]
+                      const trimmed = barcode.trim()
+                      return (
+                        <div className="rounded-xl bg-accent/10 p-4">
+                          <p className="mb-2 text-xs font-semibold text-foreground">Approve — Scan Kartu {kind}</p>
+                          <p className="mb-2 text-[11px] text-muted-foreground">Scan kartu {kind.toUpperCase()} yang diberikan kepada {registration.full_name}.</p>
+                          <div className="relative">
+                            <ScanLine className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+                            <input value={barcode} onChange={(e) => { if (!submittingRef.current) setBarcode(e.target.value) }} onKeyDown={onEnter(() => runAction('approve'))} autoFocus placeholder={`Scan barcode kartu ${kind}...`} className={`${inputClass} pl-10`} />
+                          </div>
+                          {trimmed && <p className="mt-2 font-mono text-xs font-semibold text-foreground">{trimmed}</p>}
+                          <button type="button" disabled={submitting} onClick={() => runAction('approve')} className="mt-3 w-full rounded-xl bg-primary py-2.5 text-sm font-semibold text-primary-foreground transition hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-60">
+                            {submitting ? 'Memproses...' : 'Approve'}
+                          </button>
+                        </div>
+                      )
+                    })()}
+                    {registration.stage === 'closed' && (
+                      <p className="text-center text-xs text-muted-foreground">Pendaftaran ini sudah selesai.</p>
+                    )}
+                    {error && <p className="mt-3 rounded-xl border border-destructive/20 bg-destructive/10 px-3 py-2.5 text-xs text-destructive">{error}</p>}
+                    {registration.stage === 'active' && (
+                      <button type="button" onClick={() => setManualClose(true)} className="mt-3 w-full text-center text-xs font-semibold text-muted-foreground underline-offset-2 transition hover:text-destructive hover:underline">
+                        Kartu hilang / tidak bisa di-scan? Tutup Manual
+                      </button>
+                    )}
+                  </div>
+                </>
+              )}
+            </div>
+
+            {/* Kolom Kanan — Daftar Tamu & Rombongan */}
+            <div className="flex flex-col space-y-3 rounded-xl border border-border/80 bg-card p-4 lg:col-span-7">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <span className="block text-xs font-bold text-foreground">Daftar Tamu &amp; Rombongan</span>
+                  <span className="text-[10px] text-muted-foreground">Tamu utama dan seluruh anggota rombongan beserta kartu ID</span>
+                </div>
+                <span className="rounded-full bg-primary/10 px-2.5 py-0.5 text-[11px] font-bold text-primary">
+                  Total {totalGuests} Orang
+                </span>
+              </div>
+
+              {editing ? (
+                <div className="max-h-80 overflow-y-auto overscroll-contain pr-1">
+                  <CompanionsField value={editCompanions} onChange={setEditCompanions} />
+                </div>
+              ) : (
+                <>
+                  {totalGuests > 3 && (
+                    <div className="group relative">
+                      <Search className="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
+                      <input
+                        value={memberQuery}
+                        onChange={(e) => setMemberQuery(e.target.value)}
+                        aria-label="Cari anggota rombongan"
+                        placeholder="Cari nama, no. identitas, atau nomor kartu..."
+                        className={`${inputClass} h-9 pl-8 text-xs ${memberQuery ? 'pr-8' : ''}`}
+                      />
+                      {memberQuery && <ClearFieldButton onClear={() => setMemberQuery('')} label="Hapus pencarian anggota" />}
+                    </div>
+                  )}
+
+                  {filteredMembers.length === 0 ? (
+                    <p className="rounded-xl border border-dashed border-border bg-card p-6 text-center text-xs text-muted-foreground">
+                      Tidak ada tamu/rombongan yang cocok dengan &quot;{memberQuery}&quot;.
+                    </p>
+                  ) : (
+                    <div className="max-h-72 overflow-y-auto overscroll-contain rounded-xl border border-border/80 bg-card shadow-2xs">
+                      <table className="w-full text-left text-xs">
+                        <thead className="sticky top-0 z-10 bg-secondary/95 text-[10px] font-bold uppercase tracking-wider text-muted-foreground backdrop-blur-xs">
+                          <tr>
+                            <th className="w-12 px-3 py-2.5">No</th>
+                            <th className="px-3 py-2.5">Nama Lengkap</th>
+                            <th className="px-3 py-2.5">No. Identitas</th>
+                            <th className="px-3 py-2.5">No. Kartu ID</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-border/70">
+                          {filteredMembers.map((member) => (
+                            <tr key={member.index} className={member.index === 1 ? 'bg-primary/5' : ''}>
+                              <td className="px-3 py-2.5 font-mono font-bold text-foreground">
+                                #{member.index}
+                              </td>
+                              <td className="px-3 py-2.5">
+                                <span className="block font-semibold text-foreground">{member.name}</span>
+                                <span className="text-[10px] text-muted-foreground">{member.roleLabel}</span>
+                              </td>
+                              <td className="px-3 py-2.5 font-mono text-[11px] text-muted-foreground break-all">
+                                {member.idNo}
+                              </td>
+                              <td className="whitespace-nowrap px-3 py-2.5">
+                                {member.cardBarcode ? (
+                                  <span className="inline-flex items-center gap-1 rounded border border-primary/20 bg-primary/10 px-2 py-0.5 font-mono text-[11px] font-bold text-primary">
+                                    <ScanLine className="size-3" />
+                                    {member.cardBarcode}
+                                  </span>
+                                ) : (
+                                  <span className="text-muted-foreground">-</span>
+                                )}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
           </div>
-        )}
-        {swapOptions.length > 0 && (
-          <div className="rounded-xl bg-accent/10 p-4">
-            <p className="mb-2 text-xs font-semibold text-foreground">Tukar ke Kartu Area Kerja</p>
-            {fromSecurity && (
-              <p className="mb-2 text-[11px] text-muted-foreground">
-                Tamu membawa kartu {SECURITY_CARD_LABEL[registration.security_card_type]} Security
-                {registration.security_card_barcode ? <> (<span className="font-mono font-semibold">{registration.security_card_barcode}</span>)</> : null}.
-              </p>
-            )}
-            <div className="mb-3 flex flex-wrap gap-1.5">
-              {swapOptions.map((type) => (
-                <button
-                  key={type}
-                  type="button"
-                  onClick={() => { setSwapTarget(type); swapInputRef.current?.focus() }}
-                  className="rounded-full border px-3 py-1.5 text-[11px] font-semibold transition-all"
-                  style={
-                    swapTarget === type
-                      ? { background: 'linear-gradient(135deg, var(--p-700), var(--p-600))', color: 'white', borderColor: 'transparent' }
-                      : { background: 'transparent', color: 'var(--muted-foreground)', borderColor: 'var(--border)' }
-                  }
-                >
-                  {WORK_AREA_LABEL[type]}
-                </button>
-              ))}
-            </div>
-            <p className="mb-2 text-[11px] text-muted-foreground">Kartu {WORK_AREA_LABEL[swapTarget]} Lobby bernomor {lobbyCardRangeText(swapTarget)}.</p>
-            <div className="relative">
-              <ScanLine className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-              <input ref={swapInputRef} value={barcode} onChange={(e) => { if (!submittingRef.current) setBarcode(e.target.value) }} onKeyDown={onEnter(() => runAction('swapToWorkArea', swapTarget))} autoFocus placeholder={`Scan barcode kartu ${WORK_AREA_LABEL[swapTarget]}...`} className={`${inputClass} pl-10`} />
-            </div>
-            <button type="button" disabled={submitting} onClick={() => runAction('swapToWorkArea', swapTarget)} className="mt-3 w-full rounded-xl bg-primary py-2.5 text-sm font-semibold text-primary-foreground transition hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-60">
-              {submitting ? 'Memproses...' : 'Tukar Kartu'}
+      </div>
+
+      <div className="flex items-center justify-end gap-2.5 border-t border-border/80 bg-secondary/25 px-4 py-3 sm:px-5">
+        {editing ? (
+          <>
+            <button type="button" onClick={() => setEditing(false)} className="rounded-xl border border-border bg-card px-4 py-2 text-xs font-semibold text-foreground transition hover:bg-secondary">
+              Batal
             </button>
-          </div>
-        )}
-        {registration.stage === 'active' && registration.entry_path !== 'security' && (registration.current_card_type === 'visitor' || registration.current_card_type === 'supplier') && (() => {
-          const cardType = registration.current_card_type as 'visitor' | 'supplier'
-          const expected = registration[CARD_BARCODE_FIELD[cardType]]
-          const trimmed = barcode.trim()
-          const matches = trimmed ? trimmed === expected : null
-          return (
-            <div className="mt-4 rounded-xl bg-accent/10 p-4">
-              <p className="mb-2 text-xs font-semibold text-foreground">Kembalikan Kartu {QUICK_CARD_LABEL[cardType].toUpperCase()}</p>
-              {expected && (
-                <div className="mb-3 rounded-xl border border-border bg-card px-3 py-2.5">
-                  <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Nomor Kartu Terdaftar</p>
-                  <p className="font-mono text-sm font-bold tracking-wide text-foreground">{expected}</p>
-                </div>
-              )}
-              <div className="relative">
-                <ScanLine className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-                <input value={barcode} onChange={(e) => { if (!submittingRef.current) setBarcode(e.target.value) }} onKeyDown={onEnter(() => runAction('returnDirect'))} placeholder={`Scan barcode kartu ${QUICK_CARD_LABEL[cardType]} yang dikembalikan...`} className={`${inputClass} pl-10`} />
-              </div>
-              {trimmed && (
-                matches
-                  ? <p className="mt-2 flex items-center gap-1.5 text-xs font-semibold text-emerald-600"><Check className="size-3.5" />Nomor kartu cocok</p>
-                  : <p className="mt-2 flex items-center gap-1.5 text-xs font-semibold text-destructive"><X className="size-3.5" />Nomor kartu tidak cocok dengan yang terdaftar</p>
-              )}
-              <button type="button" disabled={submitting} onClick={() => runAction('returnDirect')} className="mt-3 w-full rounded-xl bg-primary py-2.5 text-sm font-semibold text-primary-foreground transition hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-60">
-                {submitting ? 'Memproses...' : 'Tutup Pendaftaran'}
-              </button>
-            </div>
-          )
-        })()}
-        {holdsWorkCard && (() => {
-          const cardType = registration.current_card_type as WorkAreaCardType
-          const expected = registration[WORK_AREA_COLUMN[cardType]]
-          const trimmed = barcode.trim()
-          const matches = trimmed ? trimmed === expected : null
-          return (
-            <div className="rounded-xl bg-accent/10 p-4">
-              <p className="mb-2 text-xs font-semibold text-foreground">
-                Kembalikan Kartu {WORK_AREA_LABEL[cardType]}
-              </p>
-              {expected && (
-                <div className="mb-3 rounded-xl border border-border bg-card px-3 py-2.5">
-                  <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Nomor Kartu Terdaftar</p>
-                  <p className="font-mono text-sm font-bold tracking-wide text-foreground">{expected}</p>
-                </div>
-              )}
-              <div className="relative">
-                <ScanLine className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-                <input value={barcode} onChange={(e) => { if (!submittingRef.current) setBarcode(e.target.value) }} onKeyDown={onEnter(() => runAction('returnWorkArea'))} autoFocus placeholder="Scan barcode kartu yang dikembalikan..." className={`${inputClass} pl-10`} />
-              </div>
-              {trimmed && (
-                matches
-                  ? <p className="mt-2 flex items-center gap-1.5 text-xs font-semibold text-emerald-600"><Check className="size-3.5" />Nomor kartu cocok</p>
-                  : <p className="mt-2 flex items-center gap-1.5 text-xs font-semibold text-destructive"><X className="size-3.5" />Nomor kartu tidak cocok dengan yang terdaftar</p>
-              )}
-              <button type="button" disabled={submitting} onClick={() => runAction('returnWorkArea')} className="mt-3 w-full rounded-xl bg-primary py-2.5 text-sm font-semibold text-primary-foreground transition hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-60">
-                {submitting ? 'Memproses...' : registration.entry_path === 'security' ? `Kembalikan ke Kartu ${SECURITY_CARD_LABEL[registration.security_card_type]} Security` : 'Tutup Pendaftaran'}
-              </button>
-            </div>
-          )
-        })()}
-        {registration.current_card_type === 'affiliate' && (() => {
-          const trimmed = barcode.trim()
-          const matches = trimmed ? trimmed === registration.affiliate_card_barcode : null
-          return (
-            <div className="rounded-xl bg-accent/10 p-4">
-              <p className="mb-2 text-xs font-semibold text-foreground">Kembalikan Kartu AFFILIATE</p>
-              {registration.affiliate_card_barcode && (
-                <div className="mb-3 rounded-xl border border-border bg-card px-3 py-2.5">
-                  <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Nomor Kartu Terdaftar</p>
-                  <p className="font-mono text-sm font-bold tracking-wide text-foreground">{registration.affiliate_card_barcode}</p>
-                </div>
-              )}
-              <div className="relative">
-                <ScanLine className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-                <input value={barcode} onChange={(e) => { if (!submittingRef.current) setBarcode(e.target.value) }} onKeyDown={onEnter(() => runAction('returnDirect'))} autoFocus placeholder="Scan barcode kartu Affiliate yang dikembalikan..." className={`${inputClass} pl-10`} />
-              </div>
-              {trimmed && (
-                matches
-                  ? <p className="mt-2 flex items-center gap-1.5 text-xs font-semibold text-emerald-600"><Check className="size-3.5" />Nomor kartu cocok</p>
-                  : <p className="mt-2 flex items-center gap-1.5 text-xs font-semibold text-destructive"><X className="size-3.5" />Nomor kartu tidak cocok dengan yang terdaftar</p>
-              )}
-              <button type="button" disabled={submitting} onClick={() => runAction('returnDirect')} className="mt-3 w-full rounded-xl bg-primary py-2.5 text-sm font-semibold text-primary-foreground transition hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-60">
-                {submitting ? 'Memproses...' : 'Tutup Pendaftaran'}
-              </button>
-            </div>
-          )
-        })()}
-        {holdsSecurityCard(registration) && (() => {
-          const trimmed = barcode.trim()
-          const expected = registration.security_card_barcode
-          const matches = trimmed && expected ? trimmed === expected : null
-          const kind = SECURITY_CARD_LABEL[registration.security_card_type]
-          return (
-            <div className="rounded-xl bg-accent/10 p-4">
-              <p className="mb-2 text-xs font-semibold text-foreground">Kembalikan Kartu {kind} Security</p>
-              {expected && (
-                <div className="mb-3 rounded-xl border border-border bg-card px-3 py-2.5">
-                  <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Nomor Kartu Terdaftar</p>
-                  <p className="font-mono text-sm font-bold tracking-wide text-foreground">{expected}</p>
-                </div>
-              )}
-              <div className="relative">
-                <ScanLine className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-                <input value={barcode} onChange={(e) => { if (!submittingRef.current) setBarcode(e.target.value) }} onKeyDown={onEnter(() => runAction('close'))} autoFocus placeholder={`Scan barcode kartu ${kind} yang dikembalikan...`} className={`${inputClass} pl-10`} />
-              </div>
-              {trimmed && (
-                matches
-                  ? <p className="mt-2 flex items-center gap-1.5 text-xs font-semibold text-emerald-600"><Check className="size-3.5" />Nomor kartu cocok</p>
-                  : <p className="mt-2 flex items-center gap-1.5 text-xs font-semibold text-destructive"><X className="size-3.5" />Nomor kartu tidak cocok dengan yang terdaftar</p>
-              )}
-              <button type="button" disabled={submitting} onClick={() => runAction('close')} className="mt-3 w-full rounded-xl bg-primary py-2.5 text-sm font-semibold text-primary-foreground transition hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-60">
-                {submitting ? 'Memproses...' : 'Tutup Pendaftaran'}
-              </button>
-            </div>
-          )
-        })()}
-        {registration.stage === 'pending_approval' && (() => {
-          const kind = SECURITY_CARD_LABEL[registration.security_card_type]
-          const trimmed = barcode.trim()
-          return (
-            <div className="rounded-xl bg-accent/10 p-4">
-              <p className="mb-2 text-xs font-semibold text-foreground">Approve — Scan Kartu {kind}</p>
-              <p className="mb-2 text-[11px] text-muted-foreground">Scan kartu {kind.toUpperCase()} yang diberikan kepada {registration.full_name}.</p>
-              <div className="relative">
-                <ScanLine className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-                <input value={barcode} onChange={(e) => { if (!submittingRef.current) setBarcode(e.target.value) }} onKeyDown={onEnter(() => runAction('approve'))} autoFocus placeholder={`Scan barcode kartu ${kind}...`} className={`${inputClass} pl-10`} />
-              </div>
-              {trimmed && <p className="mt-2 font-mono text-xs font-semibold text-foreground">{trimmed}</p>}
-              <button type="button" disabled={submitting} onClick={() => runAction('approve')} className="mt-3 w-full rounded-xl bg-primary py-2.5 text-sm font-semibold text-primary-foreground transition hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-60">
-                {submitting ? 'Memproses...' : 'Approve'}
-              </button>
-            </div>
-          )
-        })()}
-        {registration.stage === 'closed' && (
-          <p className="text-center text-xs text-muted-foreground">Pendaftaran ini sudah selesai.</p>
-        )}
-        {error && <p className="mt-3 rounded-xl border border-destructive/20 bg-destructive/10 px-3 py-2.5 text-xs text-destructive">{error}</p>}
-        {/* The card can't be scanned back (lost, the guest left with it): close the visit by hand. */}
-        {registration.stage === 'active' && (
-          <button type="button" onClick={() => setManualClose(true)} className="mt-3 w-full text-center text-xs font-semibold text-muted-foreground underline-offset-2 transition hover:text-destructive hover:underline">
-            Kartu hilang / tidak bisa di-scan? Tutup Manual
+            <button type="button" disabled={editSaving} onClick={saveEdit} className="inline-flex items-center gap-1.5 rounded-xl bg-primary px-5 py-2 text-xs font-semibold text-primary-foreground shadow-sm transition hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-60">
+              <Check className="size-3.5" />{editSaving ? 'Menyimpan...' : 'Simpan'}
+            </button>
+          </>
+        ) : (
+          <button type="button" onClick={onClose} className="rounded-xl border border-border bg-card px-4 py-2 text-xs font-semibold text-foreground transition hover:bg-secondary">
+            Tutup
           </button>
         )}
       </div>
       {manualClose && <ManualCloseDialog registration={registration} onClose={() => setManualClose(false)} onDone={() => { setManualClose(false); onChanged(); onClose() }} />}
     </div>
   )
+}
+
+function CompanionSummaryRow({ count, isOpen, onToggle }: { count: number; isOpen: boolean; onToggle: () => void }) {
+  if (count <= 0) return null
+  return (
+    <div className="mt-1 flex flex-wrap items-center gap-1.5">
+      <span className="text-[11px] font-semibold text-muted-foreground">
+        + {count} orang (total {count + 1})
+      </span>
+      <button
+        type="button"
+        onClick={(event) => { event.stopPropagation(); onToggle() }}
+        aria-expanded={isOpen}
+        className="inline-flex items-center gap-1 rounded-md border border-primary/25 bg-primary/10 px-1.5 py-0.5 text-[10px] font-semibold text-primary transition hover:bg-primary/15"
+      >
+        {isOpen ? 'Tutup detail' : 'Lihat detail'}
+        {isOpen ? <ChevronUp className="size-3" /> : <ChevronDown className="size-3" />}
+      </button>
+    </div>
+  )
+}
+
+function InlineExpandableContent({
+  isOpen,
+  asTableRow,
+  colSpan = 10,
+  children,
+}: {
+  isOpen: boolean
+  asTableRow?: boolean
+  colSpan?: number
+  children: ReactNode
+}) {
+  const [mounted, setMounted] = useState(isOpen)
+  const [visible, setVisible] = useState(false)
+
+  useEffect(() => {
+    if (isOpen) {
+      setMounted(true)
+      let innerFrame = 0
+      const frame = requestAnimationFrame(() => {
+        innerFrame = requestAnimationFrame(() => setVisible(true))
+      })
+      return () => {
+        cancelAnimationFrame(frame)
+        if (innerFrame) cancelAnimationFrame(innerFrame)
+      }
+    }
+    setVisible(false)
+    const timer = window.setTimeout(() => setMounted(false), 200)
+    return () => window.clearTimeout(timer)
+  }, [isOpen])
+
+  if (!mounted) return null
+
+  const body = (
+    <div
+      className={`grid transition-[grid-template-rows,opacity] duration-200 ease-out ${
+        visible ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0'
+      }`}
+    >
+      <div className="min-h-0 overflow-hidden">
+        {children}
+      </div>
+    </div>
+  )
+
+  if (asTableRow) {
+    return (
+      <tr className="!border-t-0 bg-secondary/15">
+        <td colSpan={colSpan} className="p-0">
+          {body}
+        </td>
+      </tr>
+    )
+  }
+
+  return body
 }
 
 // station: which post the view is opened as (name in the header, the export
@@ -1316,9 +1636,27 @@ export function LobbyView({ station = 'lobby' }: { station?: 'lobby' | 'security
   // The table is paginated, but the card-return dialogs must still show every
   // card currently out, regardless of the selected table page or filter.
   const [activeRegistrations, setActiveRegistrations] = useState<Registration[]>([])
+  const [picOptions, setPicOptions] = useState<KioskGuestOption[]>([])
+  const [purposeOptions, setPurposeOptions] = useState<KioskGuestOption[]>([])
+  const [scanNotification, setScanNotification] = useState<ExternalScanEvent | null>(null)
+  const scanSeqRef = useRef(0)
+  const notifyScanEvent = useCallback((entry: ScanHistoryEntry, message?: string) => {
+    scanSeqRef.current += 1
+    const fallbackMessage = entry.direction === 'in'
+      ? `Scan in — ${entry.guestName} (${entry.companyName}) terdaftar dan masuk dengan kartu ${entry.cardLabel}.`
+      : `Scan out — ${entry.guestName} (${entry.companyName}) keluar, kartu ${entry.cardLabel} dikembalikan.`
+    setScanNotification({ seq: scanSeqRef.current, entry, message: message ?? fallbackMessage })
+  }, [])
   const [loading, setLoading] = useState(true)
   const [listError, setListError] = useState<string | null>(null)
   const [selected, setSelected] = useState<Registration | null>(null)
+  const toggleRow = useCallback((r: Registration) => {
+    setSelected((curr) => (curr?.id === r.id ? null : r))
+  }, [])
+  const handleDetailClose = useCallback(() => {
+    setSelected(null)
+    setScanFocusKey((key) => key + 1)
+  }, [])
   const [quickCardOpen, setQuickCardOpen] = useState<QuickCardType | null>(null)
   const [photoPermitOpen, setPhotoPermitOpen] = useState(false)
   const [specialAreaPermitOpen, setSpecialAreaPermitOpen] = useState(false)
@@ -1377,15 +1715,21 @@ export function LobbyView({ station = 'lobby' }: { station?: 'lobby' | 'security
       if (filterMonth) params.set('month', filterMonth)
       if (filterYear) params.set('year', filterYear)
       if (tableQuery.trim()) params.set('query', tableQuery.trim())
-      const [res, activeRes] = await Promise.all([
+      const [res, activeRes, optionsRes] = await Promise.all([
         fetch(`${API_BASE_PATH}/api/vendor-registrations?${params}`, { cache: 'no-store', credentials: 'include' }),
         fetch(`${API_BASE_PATH}/api/vendor-registrations?stage=active&sort=newest`, { cache: 'no-store', credentials: 'include' }),
+        fetch(`${API_BASE_PATH}/api/kiosk-options`, { cache: 'no-store', credentials: 'include' }).catch(() => null),
       ])
       const data = await res.json()
       if (!res.ok) throw new Error(data.message)
       if (activeRes.ok) {
         const activeData = await activeRes.json()
         setActiveRegistrations(activeData.registrations ?? [])
+      }
+      if (optionsRes && optionsRes.ok) {
+        const optData = await optionsRes.json()
+        setPicOptions(optData.pics ?? [])
+        setPurposeOptions(optData.purposes ?? [])
       }
       const fresh: Registration[] = data.registrations ?? []
       setRegistrations(fresh)
@@ -1406,22 +1750,17 @@ export function LobbyView({ station = 'lobby' }: { station?: 'lobby' | 'security
   useEffect(() => { load() }, [load])
   const refreshSilently = useCallback(() => { load({ silent: true }) }, [load])
   useKioskAutoRefresh(refreshSilently)
+  const handleDetailChanged = useCallback((entry?: ScanHistoryEntry) => {
+    if (entry) notifyScanEvent(entry)
+    load()
+    setScanFocusKey((key) => key + 1)
+  }, [notifyScanEvent, load])
 
   const totalPages = Math.max(1, Math.ceil(totalItems / pageSize))
   const pageItems = registrations
   const emptyMessage = loading
     ? null
     : totalItems === 0 ? 'Tidak ada pendaftaran yang cocok dengan filter.' : null
-
-  // The detail panel sits above the list: when a row far down is tapped
-  // (on a phone especially), bring the panel into view.
-  const detailRef = useRef<HTMLDivElement>(null)
-  const selectedId = selected?.id
-  useEffect(() => {
-    if (selectedId == null) return
-    const el = detailRef.current
-    if (el && el.getBoundingClientRect().top < 0) el.scrollIntoView({ behavior: 'smooth', block: 'start' })
-  }, [selectedId])
 
   const handleExportCsv = async () => {
     const params = new URLSearchParams({ sort: 'newest', page: '1', limit: '10000' })
@@ -1587,15 +1926,11 @@ export function LobbyView({ station = 'lobby' }: { station?: 'lobby' | 'security
         <ScanCardBox
           station={station}
           focusKey={scanFocusKey}
+          incomingEvent={scanNotification}
           onChanged={load}
           onSwap={setSelected}
           registerOptions={QUICK_REGISTER_TYPES.map((type) => ({ label: `Daftarkan ${QUICK_CARD_LABEL[type]}`, kind: type, onPick: (code: string) => { setQuickCardBarcode(code); setQuickCardOpen(type) } }))}
         />
-        {selected && (
-          <div ref={detailRef} className="mb-6 scroll-mt-4">
-            <DetailPanel registration={selected} onClose={() => { setSelected(null); setScanFocusKey((key) => key + 1) }} onChanged={() => { load(); setScanFocusKey((key) => key + 1) }} />
-          </div>
-        )}
         {/* The guest list right under the scan box; the cards in use at the bottom. */}
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <div>
@@ -1670,6 +2005,19 @@ export function LobbyView({ station = 'lobby' }: { station?: 'lobby' | 'security
 
         {listError && <p className="mb-4 rounded-lg border border-destructive/20 bg-destructive/10 px-4 py-3 text-sm text-destructive">{listError}</p>}
 
+        {selected && !pageItems.some((item) => item.id === selected.id) && (
+          <div className="mb-4">
+            <DetailPanel
+              registration={selected}
+              picOptions={picOptions}
+              purposeOptions={purposeOptions}
+              isActive
+              onClose={handleDetailClose}
+              onChanged={handleDetailChanged}
+            />
+          </div>
+        )}
+
         <div className="overflow-hidden rounded-xl border border-border bg-card shadow-sm">
           {/* Phone: one card per guest, everything visible without sliding sideways. */}
           <div className="md:hidden">
@@ -1683,108 +2031,107 @@ export function LobbyView({ station = 'lobby' }: { station?: 'lobby' | 'security
                 <ul className="divide-y divide-border">
                   {pageItems.map((r) => {
                     const status = statusOf(r)
+                    const isRowOpen = selected?.id === r.id
                     return (
-                      <li key={r.id} onClick={() => setSelected(r)} className={`flex cursor-pointer gap-3 px-4 py-3.5 transition-colors active:bg-secondary/40 ${selected?.id === r.id ? 'bg-secondary/40' : ''}`}>
-                        <input type="checkbox" checked={selectedIds.has(r.id)} onChange={() => toggleSelect(r.id)} onClick={(e) => e.stopPropagation()} aria-label={`Pilih ${r.full_name}`} className="mt-1 size-4 flex-shrink-0 rounded border-border" />
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-start justify-between gap-2">
-                            <div className="flex items-center gap-1.5 flex-wrap min-w-0">
-                              <p className="min-w-0 break-words font-semibold text-foreground">{r.full_name}</p>
-                              {r.current_card_type && r[CARD_BARCODE_FIELD[r.current_card_type]] && (
-                                <span className="inline-flex items-center gap-1 rounded bg-primary/10 border border-primary/20 px-1.5 py-0.5 font-mono text-[10px] font-bold text-primary">
-                                  <ScanLine className="size-2.5" />
-                                  {r[CARD_BARCODE_FIELD[r.current_card_type]]}
+                      <li key={r.id} className={`transition-colors ${isRowOpen ? 'bg-primary/5' : ''}`}>
+                        <div onClick={() => toggleRow(r)} className="flex cursor-pointer gap-3 px-4 py-3.5 transition-colors active:bg-secondary/40">
+                          <input type="checkbox" checked={selectedIds.has(r.id)} onChange={() => toggleSelect(r.id)} onClick={(e) => e.stopPropagation()} aria-label={`Pilih ${r.full_name}`} className="mt-1 size-4 flex-shrink-0 rounded border-border" />
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="flex items-center gap-1.5 flex-wrap min-w-0">
+                                <p className="min-w-0 break-words font-semibold text-foreground">{r.full_name}</p>
+                                {r.current_card_type && r[CARD_BARCODE_FIELD[r.current_card_type]] && (
+                                  <span className="inline-flex items-center gap-1 rounded bg-primary/10 border border-primary/20 px-1.5 py-0.5 font-mono text-[10px] font-bold text-primary">
+                                    <ScanLine className="size-2.5" />
+                                    {r[CARD_BARCODE_FIELD[r.current_card_type]]}
+                                  </span>
+                                )}
+                              </div>
+                              <span className="flex-shrink-0 rounded-full border border-border px-2 py-0.5 text-[10px] font-semibold text-muted-foreground">Security</span>
+                            </div>
+                            <CompanionSummaryRow count={r.companions?.length ?? 0} isOpen={isRowOpen} onToggle={() => toggleRow(r)} />
+                            <p className="mt-0.5 text-xs text-muted-foreground">
+                              {formatDateTime(r.registered_at)}
+                              {r.visit_date && (
+                                <span className="ml-2 inline-block rounded border border-[#f0d58a] bg-[#fff8e6] px-1.5 py-0.5 text-[10px] font-semibold text-[#8a6100]">
+                                  Jadwal {formatVisitDate(r.visit_date)}
                                 </span>
                               )}
-                            </div>
-                            <span className="flex-shrink-0 rounded-full border border-border px-2 py-0.5 text-[10px] font-semibold text-muted-foreground">Security</span>
-                          </div>
-                          {(r.companions?.length ?? 0) > 0 && (
-                            <div className="mt-0.5 space-y-0.5">
-                              <p className="text-[11px] text-muted-foreground" title={r.companions?.map((c) => `${c.name} (${c.id_no})`).join(', ')}>
-                                + {r.companions?.length} orang: {r.companions?.map((c) => c.name).join(', ')}
-                              </p>
-                              {r.companions?.some((c) => c.card_barcode) && (
-                                <div className="flex flex-wrap gap-1 font-mono text-[9px]">
-                                  {r.companions?.filter((c) => c.card_barcode).map((c, idx) => (
-                                    <span key={idx} className="inline-flex items-center gap-0.5 rounded bg-secondary px-1 py-0.5 text-foreground border border-border/70">
-                                      <span>{c.name}:</span>
-                                      <strong className="text-primary">{c.card_barcode}</strong>
-                                    </span>
-                                  ))}
-                                </div>
-                              )}
-                            </div>
-                          )}
-                          <p className="mt-0.5 text-xs text-muted-foreground">
-                            {formatDateTime(r.registered_at)}
-                            {r.visit_date && (
-                              <span className="ml-2 inline-block rounded border border-[#f0d58a] bg-[#fff8e6] px-1.5 py-0.5 text-[10px] font-semibold text-[#8a6100]">
-                                Jadwal {formatVisitDate(r.visit_date)}
-                              </span>
-                            )}
-                          </p>
-                          <p className="mt-1 break-words text-xs text-muted-foreground">
-                            {r.pic_jai && <>PIC: <span className="text-foreground">{r.pic_jai}</span> · </>}{r.company_remark}
-                          </p>
-                          {r.department_id && (
-                            <p className="mt-1 text-xs text-muted-foreground">
-                              Asal: <span className="font-semibold text-foreground">{r.department_name}{r.section_name ? ` / ${r.section_name}` : ''}</span>
-                              {r.guest_type && <> · {r.guest_type}</>}
                             </p>
-                          )}
-                          <p className="mt-1 text-xs text-muted-foreground">
-                            Masuk: <span className="font-semibold tabular-nums text-foreground">{formatTimeParts(r.entry_at)?.time ?? '—'}</span>
-                            {' · '}Keluar: <span className="font-semibold tabular-nums text-foreground">{formatTimeParts(r.exit_at)?.time ?? '—'}</span>
-                          </p>
-                          <div className="mt-2 flex flex-wrap items-center gap-2">
-                            <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[10px] font-bold ${STAGE_BADGE[status.key]}`}>{status.label}</span>
-                            <IdStatusBadge r={r} />
-                            {r.current_card_type && <span className="font-mono text-[10px] font-semibold tracking-wide text-muted-foreground">{r[CARD_BARCODE_FIELD[r.current_card_type]] ?? '—'}</span>}
-                          </div>
-                          {r.stage === 'pending_approval' && (
-                            <button
-                              type="button"
-                              onClick={(event) => { event.stopPropagation(); setSelected(r) }}
-                              className="inline-flex items-center gap-1 rounded-md border border-border px-2 py-1 text-[11px] font-semibold text-foreground transition hover:bg-secondary"
-                            >
-                              <ScanLine className="size-3" />Approve
-                            </button>
-                          )}
-                          {canCheckId && (
-                            <div className="mt-2 flex gap-1.5" onClick={(e) => e.stopPropagation()}>
-                              {r.stage !== 'closed' && !r.id_verified_at && (
-                                <button
-                                  type="button"
-                                  disabled={idBusy === r.id}
-                                  onClick={() => idAction(r, 'verifyId')}
-                                  className="inline-flex items-center gap-1 rounded-md border border-border px-2 py-1 text-[11px] font-semibold text-foreground transition hover:bg-secondary disabled:opacity-50"
-                                >
-                                  <Check className="size-3" />Verifikasi KTP
-                                </button>
-                              )}
-                              {r.id_verified_at && !r.id_returned_at && (
-                                <button
-                                  type="button"
-                                  disabled={idBusy === r.id}
-                                  onClick={() => idAction(r, 'returnId')}
-                                  className="inline-flex items-center gap-1 rounded-md border border-border px-2 py-1 text-[11px] font-semibold text-foreground transition hover:bg-secondary disabled:opacity-50"
-                                >
-                                  <Undo2 className="size-3" />KTP Dikembalikan
-                                </button>
-                              )}
+                            <p className="mt-1 break-words text-xs text-muted-foreground">
+                              {r.pic_jai && <>PIC: <span className="text-foreground">{r.pic_jai}</span> · </>}{r.company_remark}
+                            </p>
+                            {r.department_id && (
+                              <p className="mt-1 text-xs text-muted-foreground">
+                                Asal: <span className="font-semibold text-foreground">{r.department_name}{r.section_name ? ` / ${r.section_name}` : ''}</span>
+                                {r.guest_type && <> · {r.guest_type}</>}
+                              </p>
+                            )}
+                            <p className="mt-1 text-xs text-muted-foreground">
+                              Masuk: <span className="font-semibold tabular-nums text-foreground">{formatTimeParts(r.entry_at)?.time ?? '—'}</span>
+                              {' · '}Keluar: <span className="font-semibold tabular-nums text-foreground">{formatTimeParts(r.exit_at)?.time ?? '—'}</span>
+                            </p>
+                            <div className="mt-2 flex flex-wrap items-center gap-2">
+                              <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[10px] font-bold ${STAGE_BADGE[status.key]}`}>{status.label}</span>
+                              <IdStatusBadge r={r} />
+                              {r.current_card_type && <span className="font-mono text-[10px] font-semibold tracking-wide text-muted-foreground">{r[CARD_BARCODE_FIELD[r.current_card_type]] ?? '—'}</span>}
                             </div>
-                          )}
+                            {r.stage === 'pending_approval' && (
+                              <button
+                                type="button"
+                                onClick={(event) => { event.stopPropagation(); setSelected(r) }}
+                                className="inline-flex items-center gap-1 rounded-md border border-border px-2 py-1 text-[11px] font-semibold text-foreground transition hover:bg-secondary"
+                              >
+                                <ScanLine className="size-3" />Approve
+                              </button>
+                            )}
+                            {canCheckId && (
+                              <div className="mt-2 flex gap-1.5" onClick={(e) => e.stopPropagation()}>
+                                {r.stage !== 'closed' && !r.id_verified_at && (
+                                  <button
+                                    type="button"
+                                    disabled={idBusy === r.id}
+                                    onClick={() => idAction(r, 'verifyId')}
+                                    className="inline-flex items-center gap-1 rounded-md border border-border px-2 py-1 text-[11px] font-semibold text-foreground transition hover:bg-secondary disabled:opacity-50"
+                                  >
+                                    <Check className="size-3" />Verifikasi KTP
+                                  </button>
+                                )}
+                                {r.id_verified_at && !r.id_returned_at && (
+                                  <button
+                                    type="button"
+                                    disabled={idBusy === r.id}
+                                    onClick={() => idAction(r, 'returnId')}
+                                    className="inline-flex items-center gap-1 rounded-md border border-border px-2 py-1 text-[11px] font-semibold text-foreground transition hover:bg-secondary disabled:opacity-50"
+                                  >
+                                    <Undo2 className="size-3" />KTP Dikembalikan
+                                  </button>
+                                )}
+                              </div>
+                            )}
+                          </div>
+                          <button
+                            type="button"
+                            onClick={(event) => { event.stopPropagation(); setPendingDelete(r) }}
+                            aria-label={`Hapus pendaftaran ${r.full_name}`}
+                            title="Hapus pendaftaran"
+                            className="grid size-8 flex-shrink-0 place-items-center self-center rounded-md text-muted-foreground transition hover:bg-destructive/10 hover:text-destructive"
+                          >
+                            <Trash2 className="size-4" />
+                          </button>
                         </div>
-                        <button
-                          type="button"
-                          onClick={(event) => { event.stopPropagation(); setPendingDelete(r) }}
-                          aria-label={`Hapus pendaftaran ${r.full_name}`}
-                          title="Hapus pendaftaran"
-                          className="grid size-8 flex-shrink-0 place-items-center self-center rounded-md text-muted-foreground transition hover:bg-destructive/10 hover:text-destructive"
-                        >
-                          <Trash2 className="size-4" />
-                        </button>
+                        <InlineExpandableContent isOpen={isRowOpen}>
+                          <div className="border-t border-primary/15 bg-secondary/20 px-3 py-3">
+                            <DetailPanel
+                              registration={r}
+                              picOptions={picOptions}
+                              purposeOptions={purposeOptions}
+                              isActive={isRowOpen}
+                              onClose={handleDetailClose}
+                              onChanged={handleDetailChanged}
+                            />
+                          </div>
+                        </InlineExpandableContent>
                       </li>
                     )
                   })}
@@ -1813,12 +2160,14 @@ export function LobbyView({ station = 'lobby' }: { station?: 'lobby' | 'security
                 )}
                 {pageItems.map((r, index) => {
                   const status = statusOf(r)
+                  const isRowOpen = selected?.id === r.id
                   return (
-                    <tr
-                      key={r.id}
-                      onClick={() => setSelected(r)}
-                      className={`cursor-pointer transition-colors hover:bg-secondary/40 ${index % 2 ? 'bg-secondary/20' : ''}`}
-                    >
+                    <Fragment key={r.id}>
+                      <tr
+                        onClick={() => toggleRow(r)}
+                        aria-expanded={isRowOpen}
+                        className={`cursor-pointer transition-colors hover:bg-secondary/40 ${isRowOpen ? 'bg-primary/5' : index % 2 ? 'bg-secondary/20' : ''}`}
+                      >
                       <td className="px-4 py-3" onClick={(e) => e.stopPropagation()}>
                         <input type="checkbox" checked={selectedIds.has(r.id)} onChange={() => toggleSelect(r.id)} aria-label={`Pilih ${r.full_name}`} className="size-4 rounded border-border" />
                       </td>
@@ -1841,25 +2190,7 @@ export function LobbyView({ station = 'lobby' }: { station?: 'lobby' | 'security
                             </span>
                           )}
                         </div>
-                        {(r.companions?.length ?? 0) > 0 && (
-                          <div className="mt-1 space-y-0.5">
-                            <span className="block text-[10px] font-semibold text-muted-foreground" title={r.companions?.map((c) => `${c.name} (${c.id_no})`).join(', ')}>
-                              + {r.companions?.length} orang (total {(r.companions?.length ?? 0) + 1}):
-                            </span>
-                            <div className="max-h-36 space-y-0.5 overflow-y-auto border-l border-border/80 pl-1.5 pr-1">
-                              {r.companions?.map((c, idx) => (
-                                <span key={idx} className="flex flex-wrap items-center gap-1 text-[10px] text-muted-foreground">
-                                  <span>&bull; {c.name}</span>
-                                  {c.card_barcode && (
-                                    <span className="inline-flex items-center gap-0.5 rounded border border-border/70 bg-secondary px-1 py-0.5 font-mono text-[9px] text-foreground">
-                                      <strong className="text-primary">{c.card_barcode}</strong>
-                                    </span>
-                                  )}
-                                </span>
-                              ))}
-                            </div>
-                          </div>
-                        )}
+                        <CompanionSummaryRow count={r.companions?.length ?? 0} isOpen={isRowOpen} onToggle={() => toggleRow(r)} />
                       </td>
                       <td className="px-4 py-3 text-xs text-muted-foreground">{r.pic_jai}</td>
                       <td className="px-4 py-3 text-xs text-muted-foreground">{r.company_remark}</td>
@@ -1932,6 +2263,19 @@ export function LobbyView({ station = 'lobby' }: { station?: 'lobby' | 'security
                         </div>
                       </td>
                     </tr>
+                      <InlineExpandableContent isOpen={isRowOpen} asTableRow colSpan={10}>
+                        <div className="border-t border-primary/15 bg-secondary/20 px-4 py-4">
+                          <DetailPanel
+                            registration={r}
+                            picOptions={picOptions}
+                            purposeOptions={purposeOptions}
+                            isActive={isRowOpen}
+                            onClose={handleDetailClose}
+                            onChanged={handleDetailChanged}
+                          />
+                        </div>
+                      </InlineExpandableContent>
+                    </Fragment>
                   )
                 })}
               </tbody>
@@ -1955,7 +2299,22 @@ export function LobbyView({ station = 'lobby' }: { station?: 'lobby' | 'security
       </main>
 
       {returnOpen && <ReturnCardDialog station={station} registrations={activeRegistrations} permitCards={permitCards} onClose={() => { setReturnOpen(false); setScanFocusKey((key) => key + 1) }} onChanged={load} />}
-      {quickCardOpen && <QuickCardModal cardType={quickCardOpen} station={station} initialBarcode={quickCardBarcode} onClose={() => { setQuickCardOpen(null); setScanFocusKey((key) => key + 1) }} onSaved={load} />}
+      {quickCardOpen && (
+        <QuickCardModal
+          cardType={quickCardOpen}
+          station={station}
+          initialBarcode={quickCardBarcode}
+          picOptions={picOptions}
+          purposeOptions={purposeOptions}
+          onClose={() => { setQuickCardOpen(null); setScanFocusKey((key) => key + 1) }}
+          onSaved={(reg) => {
+            if (reg && (reg.entry_at || reg.exit_at)) {
+              notifyScanEvent(buildRegistrationScanEntry(reg, 'in'))
+            }
+            load()
+          }}
+        />
+      )}
       {passwordModalOpen && <ChangePasswordModal onClose={() => setPasswordModalOpen(false)} />}
       <ConfirmDialog
         open={!!pendingDelete}

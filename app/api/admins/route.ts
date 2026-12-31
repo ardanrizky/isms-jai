@@ -78,11 +78,15 @@ export async function POST(request: NextRequest) {
     }
 
     if (scope.departmentId !== null) {
-
-      const section = await query('SELECT 1 FROM sections WHERE id = $1 AND department_id = $2', [scope.sectionId, scope.departmentId])
-
-      if (section.rows.length === 0) return NextResponse.json({ message: 'Section tidak ditemukan pada departemen yang dipilih.' }, { status: 400 })
-
+      if (scope.sectionId !== null) {
+        const section = await query('SELECT 1 FROM sections WHERE id = $1 AND department_id = $2', [scope.sectionId, scope.departmentId])
+        if (section.rows.length === 0) return NextResponse.json({ message: 'Section tidak ditemukan pada departemen yang dipilih.' }, { status: 400 })
+      } else {
+        const dept = await query('SELECT 1 FROM departments WHERE id = $1', [scope.departmentId])
+        if (dept.rows.length === 0) return NextResponse.json({ message: 'Departemen tidak ditemukan.' }, { status: 400 })
+        const hasSections = await query('SELECT 1 FROM sections WHERE department_id = $1 LIMIT 1', [scope.departmentId])
+        if (hasSections.rows.length > 0) return NextResponse.json({ message: 'Pilih section pada departemen yang dipilih.' }, { status: 400 })
+      }
     }
     if (email && !isDeliverableEmail(email)) return NextResponse.json({ message: `Email tidak valid. ${EMAIL_HINT}` }, { status: 400 })
     // An Approver account sees the requests sent to its address — without one it would see nothing.

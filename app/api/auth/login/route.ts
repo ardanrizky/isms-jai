@@ -71,13 +71,29 @@ export async function POST(request: NextRequest) {
     }
 
     if (scope.departmentId !== null) {
-      const section = await query<{ id: number }>(
-        'SELECT id FROM sections WHERE id = $1 AND department_id = $2',
-        [scope.sectionId, scope.departmentId]
-      )
-      if (section.rows.length === 0) {
-        recordLoginFailure(rateLimitKey)
-        return NextResponse.json({ message: 'Section tidak ditemukan pada departemen yang dipilih.' }, { status: 400 })
+      if (scope.sectionId !== null) {
+        const section = await query<{ id: number }>(
+          'SELECT id FROM sections WHERE id = $1 AND department_id = $2',
+          [scope.sectionId, scope.departmentId]
+        )
+        if (section.rows.length === 0) {
+          recordLoginFailure(rateLimitKey)
+          return NextResponse.json({ message: 'Section tidak ditemukan pada departemen yang dipilih.' }, { status: 400 })
+        }
+      } else {
+        const dept = await query<{ id: number }>('SELECT id FROM departments WHERE id = $1', [scope.departmentId])
+        if (dept.rows.length === 0) {
+          recordLoginFailure(rateLimitKey)
+          return NextResponse.json({ message: 'Departemen tidak ditemukan.' }, { status: 400 })
+        }
+        const sections = await query<{ id: number }>(
+          'SELECT id FROM sections WHERE department_id = $1 LIMIT 1',
+          [scope.departmentId]
+        )
+        if (sections.rows.length > 0) {
+          recordLoginFailure(rateLimitKey)
+          return NextResponse.json({ message: 'Pilih section pada departemen yang dipilih.' }, { status: 400 })
+        }
       }
     }
 

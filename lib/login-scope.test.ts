@@ -2,15 +2,15 @@ import { describe, expect, it } from 'vitest'
 import { accountTypeMatches, parseLoginAccountType, parseLoginScope, scopeMatches } from './login-scope'
 
 describe('login scope', () => {
-  it('parses Pusat (null/null) and department + section', () => {
+  it('parses Pusat (null/null), department + section, and department without sub-section', () => {
     expect(parseLoginScope(null, null)).toEqual({ departmentId: null, sectionId: null })
     expect(parseLoginScope(2, 5)).toEqual({ departmentId: 2, sectionId: 5 })
     expect(parseLoginScope('2', '5')).toEqual({ departmentId: 2, sectionId: 5 })
+    expect(parseLoginScope(2, null)).toEqual({ departmentId: 2, sectionId: null })
   })
 
   it('rejects incomplete or invalid selections', () => {
     expect(parseLoginScope(null, 5)).toBeNull()
-    expect(parseLoginScope(2, null)).toBeNull()
     expect(parseLoginScope(0, 5)).toBeNull()
     expect(parseLoginScope('abc', 5)).toBeNull()
   })

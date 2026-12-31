@@ -291,7 +291,7 @@ export default function KelolaAdminPage() {
           password: createPassword,
           role: createRole,
           departmentId: createDepartment === 'pusat' ? null : Number(createDepartment),
-          sectionId: createDepartment === 'pusat' ? null : Number(createSection),
+          sectionId: createDepartment === 'pusat' || !createSection ? null : Number(createSection),
         }),
       })
       const data = await res.json()
@@ -341,7 +341,7 @@ export default function KelolaAdminPage() {
       if (!self) {
         body.role = editRole
         body.departmentId = editDepartment === 'pusat' ? null : Number(editDepartment)
-        body.sectionId = editDepartment === 'pusat' ? null : Number(editSection)
+        body.sectionId = editDepartment === 'pusat' || !editSection ? null : Number(editSection)
       }
       if (!self && editPassword) body.newPassword = editPassword
       const res = await fetch(`${API_BASE_PATH}/api/admins/${id}`, {
@@ -522,10 +522,16 @@ export default function KelolaAdminPage() {
                   <select
                     value={createSection}
                     onChange={(e) => setCreateSection(e.target.value)}
-                    disabled={createDepartment === 'pusat'}
+                    disabled={createDepartment === 'pusat' || (departments.find((d) => String(d.id) === createDepartment)?.sections.length ?? 0) === 0}
                     className={`${inputClass} disabled:cursor-not-allowed disabled:opacity-50`}
                   >
-                    <option value="">{createDepartment === 'pusat' ? '-' : 'Pilih section'}</option>
+                    <option value="">
+                      {createDepartment === 'pusat'
+                        ? '-'
+                        : (departments.find((d) => String(d.id) === createDepartment)?.sections.length ?? 0) === 0
+                          ? 'Tanpa sub-section'
+                          : 'Pilih section'}
+                    </option>
                     {(departments.find((department) => String(department.id) === createDepartment)?.sections ?? []).map((section) => (
                       <option key={section.id} value={section.id}>{section.name}</option>
                     ))}
@@ -542,7 +548,7 @@ export default function KelolaAdminPage() {
                 <button
                   type="button"
                   onClick={submitCreate}
-                  disabled={creating || !createUsername.trim() || createPassword.length < 6 || (createRole === 'approver' && !createEmail.trim()) || (createDepartment !== 'pusat' && !createSection)}
+                  disabled={creating || !createUsername.trim() || createPassword.length < 6 || (createRole === 'approver' && !createEmail.trim()) || (createDepartment !== 'pusat' && (departments.find((d) => String(d.id) === createDepartment)?.sections.length ?? 0) > 0 && !createSection)}
                   className="flex items-center gap-2 rounded-lg px-5 py-2 text-sm font-semibold text-white transition-all hover:opacity-90 disabled:opacity-50"
                   style={{ background: 'linear-gradient(135deg, var(--primary) 0%, var(--p-550) 100%)' }}
                 >
@@ -718,10 +724,16 @@ export default function KelolaAdminPage() {
                                 <select
                                   value={editSection}
                                   onChange={(e) => setEditSection(e.target.value)}
-                                  disabled={editDepartment === 'pusat'}
+                                  disabled={editDepartment === 'pusat' || (departments.find((d) => String(d.id) === editDepartment)?.sections.length ?? 0) === 0}
                                   className={`${inputClass} disabled:cursor-not-allowed disabled:opacity-50`}
                                 >
-                                  <option value="">{editDepartment === 'pusat' ? '-' : 'Pilih section'}</option>
+                                  <option value="">
+                                    {editDepartment === 'pusat'
+                                      ? '-'
+                                      : (departments.find((d) => String(d.id) === editDepartment)?.sections.length ?? 0) === 0
+                                        ? 'Tanpa sub-section'
+                                        : 'Pilih section'}
+                                  </option>
                                   {(departments.find((department) => String(department.id) === editDepartment)?.sections ?? []).map((section) => (
                                     <option key={section.id} value={section.id}>{section.name}</option>
                                   ))}
@@ -788,7 +800,7 @@ export default function KelolaAdminPage() {
                           <button
                             type="button"
                             onClick={() => submitEdit(admin.id, isSelf)}
-                            disabled={editSaving || (editPassword.length > 0 && editPassword.length < 6) || (!!editEmail.trim() && !isDeliverableEmail(editEmail)) || (!isSelf && editDepartment !== 'pusat' && !editSection)}
+                            disabled={editSaving || (editPassword.length > 0 && editPassword.length < 6) || (!!editEmail.trim() && !isDeliverableEmail(editEmail)) || (!isSelf && editDepartment !== 'pusat' && (departments.find((d) => String(d.id) === editDepartment)?.sections.length ?? 0) > 0 && !editSection)}
                             className="flex items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-semibold text-white transition hover:opacity-90 disabled:opacity-50"
                             style={{ background: 'linear-gradient(135deg, var(--primary) 0%, var(--p-550) 100%)' }}
                           >

@@ -16,6 +16,7 @@ import { API_BASE_PATH } from '@/lib/config'
 import { useEscapeClose } from '@/hooks/useEscapeClose'
 import type { PermitCard } from '@/components/kiosk/ActiveCardsWidget'
 import { CARD_BARCODE_FIELD, cardsChanged, inputClass, isRepeatScan, markScanned, type Registration } from '@/components/kiosk/kiosk-shared'
+import { formatReturnCardSince } from '@/lib/kiosk-scan-history'
 
 type Entry = { ok: boolean; message: string; barcode: string; candidates?: Registration[] }
 
@@ -33,12 +34,6 @@ const LOBBY_COLUMNS: Omit<Column, 'lines'>[] = [
   { key: 'photography', label: 'Photography', bg: '#6fb86a', color: '#12340f' },
 ]
 
-// "13-OKT 2026", the way the old screen wrote it
-function cardDate(value: string | null) {
-  if (!value) return '—'
-  const at = new Date(value)
-  return `${String(at.getDate()).padStart(2, '0')}-${at.toLocaleDateString('id-ID', { month: 'short' }).replace('.', '').toUpperCase()} ${at.getFullYear()}`
-}
 // 2, 10, 012: numbers in number order, anything else alphabetically
 const byCode = (a: Line, b: Line) => a.code.localeCompare(b.code, 'id', { numeric: true })
 
@@ -106,7 +101,11 @@ export function ReturnCardDialog({
       const data = await res.json().catch(() => null) as { result?: string; message?: string; candidates?: Registration[] } | null
       const done = data?.result === 'out' || data?.result === 'returned'
       setLog((current) => [{ ok: done, message: data?.message ?? 'Gagal memproses.', barcode: code, candidates: data?.result === 'choose' ? data.candidates : undefined }, ...current.filter((entry) => !(entry.candidates && entry.barcode === code))].slice(0, 12))
-      if (done) { markScanned(code); onChanged(); cardsChanged() }
+      if (done) {
+        markScanned(code)
+        onChanged()
+        cardsChanged()
+      }
     } catch {
       setLog((current) => [{ ok: false, message: 'Tidak dapat menghubungi server.', barcode: code }, ...current].slice(0, 12))
     } finally {
@@ -207,7 +206,7 @@ export function ReturnCardDialog({
                                   <ScanLine className="size-2.5 text-primary" />
                                   {line.code}
                                 </span>
-                                <span className="font-sans text-[10px] text-muted-foreground">⟹ {cardDate(line.since)}</span>
+                                <span className="font-sans text-[10px] text-muted-foreground" title="Tanggal & jam masuk">⟹ {formatReturnCardSince(line.since)}</span>
                                 {column.withPair && line.pair && <span className="font-sans text-[10px] text-muted-foreground">⟹ {line.pair}</span>}
                               </div>
                               <span className="mt-1 block truncate text-[11px] font-semibold text-foreground">{line.name}</span>

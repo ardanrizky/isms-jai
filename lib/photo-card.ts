@@ -17,6 +17,7 @@ export type PhotoCompanion = {
 export type ReturnedPhotoRequest = {
   id: number
   requester_name: string
+  dept_or_company: string
   photo_id_no: string | null
   to_at: string
   from_at: string
@@ -68,6 +69,7 @@ export async function returnPhotographyCard(
   const candidateRes = await query<{
     id: number
     requester_name: string
+    dept_or_company: string
     photo_id_no: string | null
     main_card_returned_at: string | null
     companions: PhotoCompanion[] | null
@@ -76,7 +78,7 @@ export async function returnPhotographyCard(
     request_type: string
     status: string
   }>(
-    `SELECT id, requester_name, photo_id_no, main_card_returned_at,
+    `SELECT id, requester_name, dept_or_company, photo_id_no, main_card_returned_at,
             COALESCE(companions, '[]'::jsonb) AS companions,
             to_at, from_at, request_type, status
      FROM photo_video_requests
@@ -129,6 +131,7 @@ export async function returnPhotographyCard(
       return {
         id: r.id,
         requester_name: r.requester_name,
+        dept_or_company: r.dept_or_company,
         photo_id_no: r.photo_id_no,
         to_at: nowIso,
         from_at: r.from_at,
@@ -173,6 +176,7 @@ export async function returnPhotographyCard(
       return {
         id: r.id,
         requester_name: `${comp.name} (rombongan ${r.requester_name})`,
+        dept_or_company: r.dept_or_company,
         photo_id_no: comp.photo_id_no ?? null,
         to_at: nowIso,
         from_at: r.from_at,

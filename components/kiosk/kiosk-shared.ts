@@ -214,6 +214,8 @@ export type Registration = {
   id_returned_at?: string | null
   /** Extra people registered together with this guest. */
   companions?: { name: string; id_no: string; card_barcode?: string | null; returned_at?: string | null }[]
+  /** Optional vehicle license plate number. */
+  vehicle_plate?: string | null
   /** Pre-registration from a section account: destination department/section and guest type. */
   department_id?: number | null
   section_id?: number | null

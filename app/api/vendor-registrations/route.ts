@@ -5,6 +5,7 @@ import { parseVisitDate } from '@/lib/visit-date'
 import { COMPANIONS_SQL, ensureRegistrationIdsColumns, parseCompanions, replaceCompanions, type Companion } from '@/lib/registration-companions'
 import { logActivity } from '@/lib/activity-log'
 import { lobbyCardProblem, normalizeCardNo } from '@/lib/card-ranges'
+import { normalizeVehiclePlate } from '@/lib/vehicle-plate'
 
 type EntryPath = 'security' | 'lobby_affiliate'
 type Stage = 'pending_approval' | 'active' | 'closed'
@@ -69,6 +70,7 @@ type VendorRegistrationRow = {
   department_id: number | null
   section_id: number | null
   guest_type: 'visitor' | 'vendor' | 'affiliate' | null
+  vehicle_plate: string | null
 }
 
 const GUEST_TYPES = ['visitor', 'vendor', 'affiliate'] as const
@@ -81,7 +83,9 @@ async function sectionScopeFor(session: { sub: number; role: string }) {
     [session.sub]
   )
   const row = res.rows[0]
-  return row?.department_id && row?.section_id ? { departmentId: row.department_id, sectionId: row.section_id } : { departmentId: null, sectionId: null }
+  return row?.department_id
+    ? { departmentId: row.department_id, sectionId: row.section_id ?? null }
+    : { departmentId: null, sectionId: null }
 }
 
 const SECTION_LABEL_SQL = `(SELECT name FROM departments d WHERE d.id = department_id) AS department_name,
@@ -93,7 +97,7 @@ const SELECT_COLUMNS = `id, full_name, id_card, pic_jai, purpose, company_remark
   special_area_card_barcode, photography_card_barcode, supplier_card_barcode,
   security_card_type, security_card_barcode, at_work_area, closed_note,
   to_char(visit_date, 'YYYY-MM-DD') AS visit_date,
-  id_verified_at, id_verified_by, id_returned_at, department_id, section_id, guest_type, ${COMPANIONS_SQL}`
+  id_verified_at, id_verified_by, id_returned_at, department_id, section_id, guest_type, vehicle_plate, ${COMPANIONS_SQL}`
 
 function maskIdCard(idCard: string | null): string {
   if (!idCard) return ''
@@ -129,8 +133,12 @@ export async function GET(request: NextRequest) {
     if (sectionScope) {
       values.push(sectionScope.departmentId as number)
       conditions.push(`department_id = $${values.length}`)
-      values.push(sectionScope.sectionId as number)
-      conditions.push(`section_id = $${values.length}`)
+      if (sectionScope.sectionId !== null) {
+        values.push(sectionScope.sectionId)
+        conditions.push(`section_id = $${values.length}`)
+      } else {
+        conditions.push(`section_id IS NULL`)
+      }
     }
     if (stage) { values.push(stage); conditions.push(`stage = $${values.length}`) }
     if (entryPath) { values.push(entryPath); conditions.push(`entry_path = $${values.length}`) }
@@ -143,7 +151,7 @@ export async function GET(request: NextRequest) {
     if (year != null && /^\d{4}$/.test(year)) { values.push(Number(year)); conditions.push(`EXTRACT(YEAR FROM registered_at AT TIME ZONE 'Asia/Jakarta') = $${values.length}`) }
     if (search) {
       values.push(`%${search}%`)
-      conditions.push(`(full_name ILIKE $${values.length} OR pic_jai ILIKE $${values.length} OR company_remark ILIKE $${values.length})`)
+      conditions.push(`(full_name ILIKE $${values.length} OR pic_jai ILIKE $${values.length} OR company_remark ILIKE $${values.length} OR COALESCE(vehicle_plate, '') ILIKE $${values.length} OR EXISTS (SELECT 1 FROM registration_ids ri WHERE ri.registration_id = vendor_registrations.id AND ri.name ILIKE $${values.length}))`)
     }
     const whereClause = conditions.length ? `WHERE ${conditions.join(' AND ')}` : ''
 
@@ -188,7 +196,7 @@ export async function POST(request: NextRequest) {
 
   try {
     await ensureRegistrationIdsColumns()
-    const body = await request.json() as Partial<Record<'fullName' | 'idCard' | 'picJai' | 'purpose' | 'companyRemark' | 'cardType' | 'barcode' | 'station' | 'securityCardType' | 'visitDate' | 'securityCardBarcode', string>> & { companions?: unknown }
+    const body = await request.json() as Partial<Record<'fullName' | 'idCard' | 'picJai' | 'purpose' | 'companyRemark' | 'cardType' | 'barcode' | 'station' | 'securityCardType' | 'visitDate' | 'securityCardBarcode' | 'vehiclePlate' | 'vehicle_plate', string | null>> & { companions?: unknown }
     // Where the guest is being registered ("Asal"): a kiosk account is its own
     // post; the ISM Admin works from whichever kiosk page they have open.
     const station = body.station === 'security' || body.station === 'lobby'
@@ -200,6 +208,7 @@ export async function POST(request: NextRequest) {
     const purpose = typeof body.purpose === 'string' ? body.purpose.trim() : ''
     const companyRemark = typeof body.companyRemark === 'string' ? body.companyRemark.trim() : ''
     const barcode = normalizeCardNo(body.barcode)
+    const vehiclePlate = normalizeVehiclePlate(body.vehiclePlate ?? body.vehicle_plate)
 
     // Affiliate guests (Yazaki group colleagues) are registered without an
     // identity card or a PIC JAI to meet — both stored as "-" (NOT NULL columns).
@@ -273,10 +282,10 @@ export async function POST(request: NextRequest) {
         const result = await query<VendorRegistrationRow>(
           `INSERT INTO vendor_registrations
              (full_name, id_card, pic_jai, purpose, company_remark, created_by,
-              entry_path, stage, current_card_type, ${column}, entry_at, registered_station, visit_date)
-           VALUES ($1, $2, $3, $4, $5, $6, 'lobby_affiliate', 'active', $7, $8, now(), $9, $10)
+              entry_path, stage, current_card_type, ${column}, entry_at, registered_station, visit_date, vehicle_plate)
+           VALUES ($1, $2, $3, $4, $5, $6, 'lobby_affiliate', 'active', $7, $8, now(), $9, $10, $11)
            RETURNING ${SELECT_COLUMNS}`,
-          [fullName, idCard || '-', picJai || '-', purpose, companyRemark, session.username, cardType, barcode, station, directVisitDate]
+          [fullName, idCard || '-', picJai || '-', purpose, companyRemark, session.username, cardType, barcode, station, directVisitDate, vehiclePlate]
         )
         await replaceCompanions(result.rows[0].id, directCompanions ?? [])
         return { ...result.rows[0], companions: directCompanions ?? [] }
@@ -308,11 +317,11 @@ export async function POST(request: NextRequest) {
       const result = await query<VendorRegistrationRow>(
         `INSERT INTO vendor_registrations (
            full_name, id_card, pic_jai, purpose, company_remark, created_by, registered_station,
-           security_card_type, visit_date, security_card_barcode, ${column}, stage, entry_at, current_card_type
+           security_card_type, visit_date, security_card_barcode, ${column}, stage, entry_at, current_card_type, vehicle_plate
          )
-         VALUES ($1, $2, $3, $4, $5, $6, 'security', $7, $8, $9, $9, $10, $11, $12)
+         VALUES ($1, $2, $3, $4, $5, $6, 'security', $7, $8, $9, $9, $10, $11, $12, $13)
          RETURNING ${SELECT_COLUMNS}`,
-        [fullName, idCard, picJai, purpose, companyRemark, session.username, securityCardType, visitDate, securityCardBarcode, stage, entryAt, currentCardType]
+        [fullName, idCard, picJai, purpose, companyRemark, session.username, securityCardType, visitDate, securityCardBarcode, stage, entryAt, currentCardType, vehiclePlate]
       )
       await replaceCompanions(result.rows[0].id, companions ?? [])
       return { ...result.rows[0], companions: companions ?? [] }
@@ -330,15 +339,16 @@ async function createSectionRegistration(request: NextRequest, session: SessionP
   try {
     await ensureRegistrationIdsColumns()
     const scope = await sectionScopeFor(session)
-    if (!scope?.departmentId || !scope.sectionId) {
+    if (!scope?.departmentId) {
       return NextResponse.json({ message: 'Akun section belum terhubung ke departemen/section.' }, { status: 403 })
     }
-    const body = await request.json() as Partial<Record<'fullName' | 'idCard' | 'picJai' | 'purpose' | 'companyRemark' | 'guestType' | 'visitDate', string>> & { companions?: unknown }
+    const body = await request.json() as Partial<Record<'fullName' | 'idCard' | 'picJai' | 'purpose' | 'companyRemark' | 'guestType' | 'visitDate' | 'vehiclePlate' | 'vehicle_plate', string | null>> & { companions?: unknown }
     const fullName = typeof body.fullName === 'string' ? body.fullName.trim() : ''
     const idCard = typeof body.idCard === 'string' ? body.idCard.trim() : ''
     const picJai = typeof body.picJai === 'string' ? body.picJai.trim() : ''
     const purpose = typeof body.purpose === 'string' ? body.purpose.trim() : ''
     const companyRemark = typeof body.companyRemark === 'string' ? body.companyRemark.trim() : ''
+    const vehiclePlate = normalizeVehiclePlate(body.vehiclePlate ?? body.vehicle_plate)
     const guestType = GUEST_TYPES.find((type) => type === body.guestType)
     if (!guestType) return NextResponse.json({ message: 'Pilih tipe tamu: Visitor, Vendor, atau Affiliate.' }, { status: 400 })
     const isAffiliate = guestType === 'affiliate'
@@ -358,11 +368,11 @@ async function createSectionRegistration(request: NextRequest, session: SessionP
         `INSERT INTO vendor_registrations (
            full_name, id_card, pic_jai, purpose, company_remark, created_by,
            entry_path, registered_station, stage, security_card_type, visit_date,
-           department_id, section_id, guest_type
+           department_id, section_id, guest_type, vehicle_plate
          )
-         VALUES ($1, $2, $3, $4, $5, $6, 'security', 'security', 'pending_approval', $7, $8, $9, $10, $11)
+         VALUES ($1, $2, $3, $4, $5, $6, 'security', 'security', 'pending_approval', $7, $8, $9, $10, $11, $12)
          RETURNING ${SELECT_COLUMNS}`,
-        [fullName, idCard || '-', picJai || '-', purpose, companyRemark, session.username, securityCardType, visitDate, scope.departmentId, scope.sectionId, guestType]
+        [fullName, idCard || '-', picJai || '-', purpose, companyRemark, session.username, securityCardType, visitDate, scope.departmentId, scope.sectionId, guestType, vehiclePlate]
       )
       await replaceCompanions(result.rows[0].id, companions ?? [])
       return { ...result.rows[0], companions: companions ?? [] }

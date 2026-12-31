@@ -883,7 +883,7 @@ export function VendorRegistrationsPanel({ isLoggedIn = false }: { isLoggedIn?: 
                     <tr>
                       <td colSpan={10} className="px-5 py-16 text-center">
                         <div className="mx-auto mb-3 size-8 animate-spin rounded-full border-2 border-border border-b-ring" />
-                        <p className="text-sm text-muted-foreground">Memuat data dari admin lobby...</p>
+                        <p className="text-sm text-muted-foreground">Memuat data dari Security...</p>
                       </td>
                     </tr>
                   )}

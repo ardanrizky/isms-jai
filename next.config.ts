@@ -28,6 +28,7 @@ const ROOT_REDIRECT_PATHS = [
   '/kelola-jadwal',
   '/kelola-departemen',
   '/kelola-pic-approve',
+  '/kelola-pic-tujuan',
   '/kelola-kamera',
   '/kelola-smtp',
   '/kelola-hero-slides',
