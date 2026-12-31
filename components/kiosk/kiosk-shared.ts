@@ -243,7 +243,7 @@ export const CARD_BARCODE_FIELD: Record<CardType, `${CardType}_card_barcode`> = 
 }
 
 export function formatDateTime(value: string | null) {
-  if (!value) return '—'
+  if (!value) return '-'
   return new Date(value).toLocaleString('id-ID', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })
 }
 
@@ -257,6 +257,13 @@ export function formatTimeParts(value: string | null): { time: string; date: str
   }
 }
 
+export type CompanyHistoryGroup = {
+  key: string
+  registeredAt: string
+  mainGuest: { full_name: string; id_card: string } | null
+  companions: { name: string; id_no: string }[]
+}
+
 export type CompanyHistory = {
   name: string
   visits: number
@@ -266,6 +273,7 @@ export type CompanyHistory = {
   lastGuest: { full_name: string; id_card: string } | null
   companions: { name: string; id_no: string }[]
   hasCompanions: boolean
+  groups?: CompanyHistoryGroup[]
 }
 
 export const inputClass = 'h-10 w-full rounded-xl border border-input bg-card px-3 text-sm text-foreground outline-none transition focus:border-ring focus:ring-4 focus:ring-ring/15'

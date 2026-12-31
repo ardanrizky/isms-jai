@@ -195,6 +195,43 @@ describe.skipIf(!enabled)('Guest History Database Integration', () => {
       { name: `${TAG} Anggota Baru Satu`, id_no: '3171000000000021' },
       { name: `${TAG} Anggota Baru Dua`, id_no: 'PASPOR: A1234567' },
     ])
+    expect(data.company.groups).toHaveLength(2)
+    expect(data.company.groups[0].companions).toEqual(data.company.companions)
+    expect(data.company.groups[1].companions).toEqual([
+      { name: `${TAG} Anggota Lama Satu`, id_no: '3171000000000011' },
+      { name: `${TAG} Anggota Lama Dua`, id_no: 'SIM: 3171000000000012' },
+    ])
+  })
+
+  it('keeps older companion groups when the latest visit is a single guest', async () => {
+    const company = `${TAG} PT Rombongan Lama`
+    await insertVisit({
+      company,
+      fullName: `${TAG} Rombongan Lama Lead`,
+      idCard: '3171000000000051',
+      picJai: 'Pak Lama',
+      registeredAt: '2026-01-10T08:00:00+07:00',
+      companions: [{ name: `${TAG} Rombongan Lama Satu`, id_no: '3171000000000061' }],
+    })
+    await insertVisit({
+      company,
+      fullName: `${TAG} Tamu Satuan`,
+      idCard: '3171000000000052',
+      picJai: 'Pak Lama',
+      registeredAt: '2026-01-20T08:00:00+07:00',
+    })
+
+    const historyRoute = await import('@/app/api/vendor-registrations/history/route')
+    const res = await historyRoute.GET(
+      req(`/api/vendor-registrations/history?company=${encodeURIComponent(company)}`, 'GET', cookie)
+    )
+    const data = await res.json()
+    expect(data.company.lastGuest.full_name).toBe(`${TAG} Tamu Satuan`)
+    expect(data.company.groups).toHaveLength(1)
+    expect(data.company.groups[0].mainGuest.full_name).toBe(`${TAG} Rombongan Lama Lead`)
+    expect(data.company.groups[0].companions).toEqual([
+      { name: `${TAG} Rombongan Lama Satu`, id_no: '3171000000000061' },
+    ])
   })
 
   it('suggests name matches from one character in registration order', async () => {

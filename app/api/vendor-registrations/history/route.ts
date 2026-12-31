@@ -34,41 +34,52 @@ export async function GET(request: NextRequest) {
       const visits = Number(visitsResult.rows[0]?.visits ?? 0)
       if (!visits) return NextResponse.json({ company: null })
 
-      // Rombongan + tamu utama dari kunjungan terakhir yang memang punya rombongan.
-      const latestResult = await query<{ id: number; full_name: string; id_card: string }>(
-        `SELECT vr.id, vr.full_name, vr.id_card
+      // Semua rombongan berbeda yang pernah datang dari perusahaan ini, terbaru dulu.
+      const groupsResult = await query<{
+        full_name: string
+        id_card: string
+        registered_at: string
+        companions: { name: string; id_no: string }[]
+      }>(
+        `SELECT vr.full_name, vr.id_card, vr.registered_at,
+                json_agg(json_build_object('name', c.name, 'id_no', c.id_no) ORDER BY c.id) AS companions
          FROM vendor_registrations vr
+         JOIN registration_ids c ON c.registration_id = vr.id
+           AND c.name IS NOT NULL AND c.name <> ''
+           AND c.id_no IS NOT NULL AND c.id_no <> '' AND c.id_no <> '-'
          WHERE lower(trim(vr.company_remark)) = lower(trim($1))
-           AND EXISTS (
-             SELECT 1 FROM registration_ids c
-             WHERE c.registration_id = vr.id
-               AND c.name IS NOT NULL AND c.name <> ''
-               AND c.id_no IS NOT NULL AND c.id_no <> '' AND c.id_no <> '-'
-           )
+         GROUP BY vr.id
          ORDER BY vr.registered_at DESC, vr.id DESC
-         LIMIT 1`,
+         LIMIT 20`,
         [companyParam]
       )
-      const latest = latestResult.rows[0] ?? null
-      const companionsResult = latest
-        ? await query<{ name: string; id_no: string }>(
-            `SELECT c.name, c.id_no
-             FROM registration_ids c
-             WHERE c.registration_id = $1
-               AND c.name IS NOT NULL AND c.name <> ''
-               AND c.id_no IS NOT NULL AND c.id_no <> '' AND c.id_no <> '-'
-             ORDER BY c.id`,
-            [latest.id]
-          )
-        : { rows: [] as { name: string; id_no: string }[] }
-      const companions = companionsResult.rows
+      const seenGroups = new Set<string>()
+      const groups = []
+      for (const row of groupsResult.rows) {
+        const companions = Array.isArray(row.companions) ? row.companions : []
+        const key = companions
+          .map((c) => `${c.name.toLowerCase()}|${c.id_no.toLowerCase()}`)
+          .sort()
+          .join(';')
+        if (seenGroups.has(key)) continue
+        seenGroups.add(key)
+        groups.push({
+          key,
+          registeredAt: row.registered_at,
+          mainGuest: { full_name: row.full_name, id_card: row.id_card },
+          companions,
+        })
+        if (groups.length >= 8) break
+      }
+      const latestGroup = groups[0]
+      const companions = latestGroup?.companions ?? []
       return NextResponse.json({
         company: {
           name: companyParam,
           visits,
           lastVisit: visitsResult.rows[0]?.last_visit ?? null,
           picJai: visitsResult.rows[0]?.pic_jai ?? '',
-          mainGuest: latest ? { full_name: latest.full_name, id_card: latest.id_card } : null,
+          mainGuest: latestGroup?.mainGuest ?? null,
           lastGuest:
             visitsResult.rows[0]?.last_guest_name
               ? {
@@ -78,6 +89,7 @@ export async function GET(request: NextRequest) {
               : null,
           companions,
           hasCompanions: companions.length > 0,
+          groups,
         },
       })
     }

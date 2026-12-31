@@ -42,7 +42,7 @@ const CARD_META: Record<CardType, { label: string; bg: string; color: string }> 
 }
 
 function formatShortDate(value: string | null) {
-  if (!value) return '—'
+  if (!value) return '-'
   return new Date(value).toLocaleDateString('id-ID', { day: '2-digit', month: 'short' })
 }
 
@@ -125,7 +125,7 @@ export function ActiveCardsWidget({
                     <div className="mt-1 flex flex-wrap items-center gap-1.5">
                       <span className="inline-flex max-w-full flex-wrap items-center gap-1 font-mono text-[10px] font-bold px-1.5 py-0.2 rounded bg-primary/10 text-primary border border-primary/20">
                         <ScanLine className="size-2.5 flex-shrink-0" />
-                        <span className="break-all">{String(r[CARD_BARCODE_FIELD[type]] ?? '—')}</span>
+                        <span className="break-all">{String(r[CARD_BARCODE_FIELD[type]] ?? '-')}</span>
                         {r[CARD_BARCODE_FIELD[type]] && (
                           <CopyCodeButton code={String(r[CARD_BARCODE_FIELD[type]])} label={`Salin kode kartu ${r.full_name}`} className="px-0.5" />
                         )}

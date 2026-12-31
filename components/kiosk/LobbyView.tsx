@@ -24,7 +24,7 @@ import { Pagination } from '@/components/pagination'
 import { ClearFieldButton, CompanionsField, CompanyHistoryAlert, DuplicateIdPopup, GuestDuplicateAlert, IdStatusBadge, IdTypeSelector, ScheduledGuestsBanner, VisitDateField, detectIdType, extractIdNumber, findGuestDuplicateDetails, formatIdCardValue, formatVisitDate, historyToCompanionInputs, idStatusText, toCompanionInputs, validateGuestId, type CompanionInput, type IdType } from '@/components/kiosk/guest-form-fields'
 import { downloadExcel } from '@/lib/excel-export'
 import { MONTH_LABELS } from '@/lib/period-filter'
-import { CARD_BARCODE_FIELD, SECURITY_CARD_LABEL, formatDateTime, formatTimeParts, holdsSecurityCard, isRepeatScan, markScanned, inputClass, labelClass, useKioskAutoRefresh, usePermitCards, type Registration } from '@/components/kiosk/kiosk-shared'
+import { CARD_BARCODE_FIELD, SECURITY_CARD_LABEL, formatDateTime, formatTimeParts, holdsSecurityCard, isRepeatScan, markScanned, inputClass, labelClass, useKioskAutoRefresh, usePermitCards, type CompanyHistoryGroup, type Registration } from '@/components/kiosk/kiosk-shared'
 import { buildRegistrationScanEntry, resolveCardInfo, SECURITY_REGISTRATION_CONTEXTS, type ScanHistoryEntry, type SecurityRegistrationContext } from '@/lib/kiosk-scan-history'
 import { buildEditablePicOptions, OTHERS_OPTION_VALUE, resolveDropdownOrOtherState, resolveFinalDropdownValue, type KioskGuestOption } from '@/lib/kiosk-guest-options'
 import { KioskSelect } from '@/components/kiosk/KioskSelect'
@@ -358,17 +358,20 @@ function QuickCardModal({ cardType, station, initialBarcode = '', picOptions = [
     )
   }
 
-  function applyCompanyCompanions() {
+  function applyCompanyHistory(group?: CompanyHistoryGroup) {
     if (!companyInfo) return
-    if (companyInfo.hasCompanions) {
+    if (group) {
       const hasExisting = companions.some((c) => c.name.trim() || c.idNo.trim())
       if (hasExisting && !window.confirm('Ganti isi rombongan saat ini dengan rombongan dari histori?')) return
-      if (!fullName.trim() && companyInfo.mainGuest) setFullName(companyInfo.mainGuest.full_name)
-      if (!isAffiliate && !mainIdNo.trim() && companyInfo.mainGuest?.id_card && companyInfo.mainGuest.id_card !== '-') {
-        setMainIdType(detectIdType(companyInfo.mainGuest.id_card))
-        setMainIdNo(extractIdNumber(companyInfo.mainGuest.id_card))
+      if (!fullName.trim() && group.mainGuest) {
+        setFullName(group.mainGuest.full_name)
+        const raw = group.mainGuest.id_card?.trim()
+        if (!isAffiliate && raw && raw !== '-') {
+          setMainIdType(detectIdType(raw))
+          setMainIdNo(extractIdNumber(raw))
+        }
       }
-      setCompanions(historyToCompanionInputs(companyInfo.companions))
+      setCompanions(historyToCompanionInputs(group.companions))
     } else {
       const guest = companyInfo.lastGuest ?? companyInfo.mainGuest
       if (guest) {
@@ -836,7 +839,8 @@ function QuickCardModal({ cardType, station, initialBarcode = '', picOptions = [
                 {showCompanyAlert && companyInfo && (
                   <CompanyHistoryAlert
                     company={companyInfo}
-                    onUseOld={applyCompanyCompanions}
+                    onUseGroup={(group) => applyCompanyHistory(group)}
+                    onUseGuest={() => applyCompanyHistory()}
                     onDismiss={dismissCompanyHistory}
                   />
                 )}
@@ -1418,7 +1422,7 @@ function DetailPanel({ registration, picOptions = [], purposeOptions = [], isAct
                       const trimmed = barcode.trim()
                       return (
                         <div className="rounded-xl bg-accent/10 p-4">
-                          <p className="mb-2 text-xs font-semibold text-foreground">Approve — Scan Kartu {kind}</p>
+                          <p className="mb-2 text-xs font-semibold text-foreground">Approve: Scan Kartu {kind}</p>
                           <p className="mb-2 text-[11px] text-muted-foreground">Scan kartu {kind.toUpperCase()} yang diberikan kepada {registration.full_name}.</p>
                           <div className="relative">
                             <ScanLine className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
@@ -1653,8 +1657,8 @@ export function LobbyView({ station = 'lobby' }: { station?: 'lobby' | 'security
   const notifyScanEvent = useCallback((entry: ScanHistoryEntry, message?: string) => {
     scanSeqRef.current += 1
     const fallbackMessage = entry.direction === 'in'
-      ? `Scan in — ${entry.guestName} (${entry.companyName}) terdaftar dan masuk dengan kartu ${entry.cardLabel}.`
-      : `Scan out — ${entry.guestName} (${entry.companyName}) keluar, kartu ${entry.cardLabel} dikembalikan.`
+      ? `Scan in: ${entry.guestName} (${entry.companyName}) terdaftar dan masuk dengan kartu ${entry.cardLabel}.`
+      : `Scan out: ${entry.guestName} (${entry.companyName}) keluar, kartu ${entry.cardLabel} dikembalikan.`
     setScanNotification({ seq: scanSeqRef.current, entry, message: message ?? fallbackMessage })
   }, [])
   const [loading, setLoading] = useState(true)
@@ -2079,13 +2083,13 @@ export function LobbyView({ station = 'lobby' }: { station?: 'lobby' | 'security
                               </p>
                             )}
                             <p className="mt-1 text-xs text-muted-foreground">
-                              Masuk: <span className="font-semibold tabular-nums text-foreground">{formatTimeParts(r.entry_at)?.time ?? '—'}</span>
-                              {' · '}Keluar: <span className="font-semibold tabular-nums text-foreground">{formatTimeParts(r.exit_at)?.time ?? '—'}</span>
+                              Masuk: <span className="font-semibold tabular-nums text-foreground">{formatTimeParts(r.entry_at)?.time ?? '-'}</span>
+                              {' · '}Keluar: <span className="font-semibold tabular-nums text-foreground">{formatTimeParts(r.exit_at)?.time ?? '-'}</span>
                             </p>
                             <div className="mt-2 flex flex-wrap items-center gap-2">
                               <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[10px] font-bold ${STAGE_BADGE[status.key]}`}>{status.label}</span>
                               <IdStatusBadge r={r} />
-                              {r.current_card_type && <span className="font-mono text-[10px] font-semibold tracking-wide text-muted-foreground">{r[CARD_BARCODE_FIELD[r.current_card_type]] ?? '—'}</span>}
+                              {r.current_card_type && <span className="font-mono text-[10px] font-semibold tracking-wide text-muted-foreground">{r[CARD_BARCODE_FIELD[r.current_card_type]] ?? '-'}</span>}
                             </div>
                             {r.stage === 'pending_approval' && (
                               <button
@@ -2230,7 +2234,7 @@ export function LobbyView({ station = 'lobby' }: { station?: 'lobby' | 'security
                           const at = formatTimeParts(r.entry_at)
                           return at
                             ? <><span className="block text-[11px] font-semibold leading-tight tabular-nums text-foreground">{at.time}</span><span className="mt-0.5 block text-[10px] leading-tight text-muted-foreground">{at.date}</span></>
-                            : <span className="text-[11px] text-muted-foreground">—</span>
+                            : <span className="text-[11px] text-muted-foreground">-</span>
                         })()}
                       </td>
                       <td className="align-middle px-2.5 py-2" data-testid="jam-keluar">
@@ -2238,7 +2242,7 @@ export function LobbyView({ station = 'lobby' }: { station?: 'lobby' | 'security
                           const at = formatTimeParts(r.exit_at)
                           return at
                             ? <><span className="block text-[11px] font-semibold leading-tight tabular-nums text-foreground">{at.time}</span><span className="mt-0.5 block text-[10px] leading-tight text-muted-foreground">{at.date}</span></>
-                            : <span className="text-[11px] text-muted-foreground">—</span>
+                            : <span className="text-[11px] text-muted-foreground">-</span>
                         })()}
                       </td>
                       <td className="align-middle px-2.5 py-2">
@@ -2246,7 +2250,7 @@ export function LobbyView({ station = 'lobby' }: { station?: 'lobby' | 'security
                         <IdStatusBadge r={r} />
                         {r.current_card_type && (
                           <span className="mt-1 block truncate font-mono text-[10px] font-semibold tracking-wide text-muted-foreground" title={String(r[CARD_BARCODE_FIELD[r.current_card_type]] ?? '')}>
-                            {r[CARD_BARCODE_FIELD[r.current_card_type]] ?? '—'}
+                            {r[CARD_BARCODE_FIELD[r.current_card_type]] ?? '-'}
                           </span>
                         )}
                       </td>
@@ -2351,7 +2355,7 @@ export function LobbyView({ station = 'lobby' }: { station?: 'lobby' | 'security
         title="Hapus pendaftaran?"
         message={
           pendingDelete?.stage === 'active'
-            ? `Pendaftaran "${pendingDelete?.full_name}" akan dihapus permanen — tamu ini masih memegang kartu fisik yang belum dikembalikan. Pastikan kartunya sudah kembali sebelum menghapus.`
+            ? `Pendaftaran "${pendingDelete?.full_name}" akan dihapus permanen. Tamu ini masih memegang kartu fisik yang belum dikembalikan. Pastikan kartunya sudah kembali sebelum menghapus.`
             : `Pendaftaran "${pendingDelete?.full_name}" akan dihapus permanen. Tindakan ini tidak dapat dibatalkan.`
         }
         pending={deleting}

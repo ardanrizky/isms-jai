@@ -8,7 +8,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { CalendarDays, ChevronLeft, ChevronRight, UserPlus, X } from 'lucide-react'
-import { inputClass, labelClass, type CompanyHistory, type Registration } from '@/components/kiosk/kiosk-shared'
+import { inputClass, labelClass, type CompanyHistory, type CompanyHistoryGroup, type Registration } from '@/components/kiosk/kiosk-shared'
 import { MONTH_LABELS } from '@/lib/period-filter'
 
 export type IdType = 'ktp' | 'sim' | 'paspor' | 'lainnya'
@@ -231,30 +231,53 @@ export function historyToCompanionInputs(
 
 export function CompanyHistoryAlert({
   company,
-  onUseOld,
+  onUseGroup,
+  onUseGuest,
   onDismiss,
 }: {
   company: CompanyHistory
-  onUseOld: () => void
+  onUseGroup: (group: CompanyHistoryGroup) => void
+  onUseGuest: () => void
   onDismiss: () => void
 }) {
   const lastGuest = company.lastGuest?.full_name ?? company.mainGuest?.full_name
+  const groups = company.groups ?? []
   return (
     <div role="alert" className="space-y-2 rounded-xl border border-primary/30 bg-primary/5 p-3">
       <p className="text-xs font-semibold text-foreground">
-        {company.hasCompanions ? `Histori rombongan ${company.name}` : `Histori kunjungan ${company.name}`}
+        {groups.length > 0 ? `Histori rombongan ${company.name}` : `Histori kunjungan ${company.name}`}
       </p>
       <p className="text-[11px] text-muted-foreground">
         Pernah datang {company.visits}x.
         {lastGuest ? ` Tamu utama terakhir: ${lastGuest}.` : ''}
       </p>
+      {groups.length > 0 && (
+        <div className="space-y-1">
+          {groups.map((group, index) => {
+            const date = group.registeredAt
+              ? new Date(group.registeredAt).toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' })
+              : ''
+            return (
+              <button
+                key={group.key}
+                type="button"
+                onClick={() => onUseGroup(group)}
+                className="w-full rounded-lg border border-border bg-card px-2.5 py-1.5 text-left text-[11px] font-semibold text-foreground transition hover:bg-secondary"
+              >
+                {index === 0 ? 'Rombongan terbaru' : 'Rombongan sebelumnya'}
+                {date ? ` · ${date}` : ''}: {group.mainGuest?.full_name ?? '-'} +{group.companions.length} orang
+              </button>
+            )
+          })}
+        </div>
+      )}
       <div className="flex gap-2">
         <button
           type="button"
-          onClick={onUseOld}
+          onClick={onUseGuest}
           className="flex-1 rounded-lg bg-primary px-2.5 py-1.5 text-[11px] font-semibold text-primary-foreground transition hover:bg-primary/90"
         >
-          {company.hasCompanions ? 'Gunakan Rombongan Lama' : 'Gunakan Tamu Sebelumnya'}
+          Gunakan Tamu Sebelumnya
         </button>
         <button
           type="button"
