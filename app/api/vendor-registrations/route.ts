@@ -83,7 +83,9 @@ async function sectionScopeFor(session: { sub: number; role: string }) {
     [session.sub]
   )
   const row = res.rows[0]
-  return row?.department_id && row?.section_id ? { departmentId: row.department_id, sectionId: row.section_id } : { departmentId: null, sectionId: null }
+  return row?.department_id
+    ? { departmentId: row.department_id, sectionId: row.section_id ?? null }
+    : { departmentId: null, sectionId: null }
 }
 
 const SECTION_LABEL_SQL = `(SELECT name FROM departments d WHERE d.id = department_id) AS department_name,
@@ -132,8 +134,12 @@ export async function GET(request: NextRequest) {
     if (sectionScope) {
       values.push(sectionScope.departmentId as number)
       conditions.push(`department_id = $${values.length}`)
-      values.push(sectionScope.sectionId as number)
-      conditions.push(`section_id = $${values.length}`)
+      if (sectionScope.sectionId !== null) {
+        values.push(sectionScope.sectionId)
+        conditions.push(`section_id = $${values.length}`)
+      } else {
+        conditions.push(`section_id IS NULL`)
+      }
     }
     if (scanHistory) conditions.push(`(entry_at IS NOT NULL OR exit_at IS NOT NULL)`)
     if (stage) { values.push(stage); conditions.push(`stage = $${values.length}`) }
@@ -338,7 +344,7 @@ async function createSectionRegistration(request: NextRequest, session: SessionP
   try {
     await ensureRegistrationIdsColumns()
     const scope = await sectionScopeFor(session)
-    if (!scope?.departmentId || !scope.sectionId) {
+    if (!scope?.departmentId) {
       return NextResponse.json({ message: 'Akun section belum terhubung ke departemen/section.' }, { status: 403 })
     }
     const body = await request.json() as Partial<Record<'fullName' | 'idCard' | 'picJai' | 'purpose' | 'companyRemark' | 'guestType' | 'visitDate' | 'vehiclePlate' | 'vehicle_plate', string | null>> & { companions?: unknown }

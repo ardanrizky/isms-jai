@@ -423,11 +423,12 @@ export function AuthSplitLogin({
   }, [])
 
   const selectedDepartment = departments.find((d) => String(d.id) === departmentId)
+  const requiresSection = (selectedDepartment?.sections.length ?? 0) > 0
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault()
     setError(null)
-    if (accountType === 'section' && (!departmentId || !sectionId)) {
+    if (accountType === 'section' && (!departmentId || (requiresSection && !sectionId))) {
       setError(departmentId ? 'Pilih section terlebih dahulu.' : 'Pilih departemen terlebih dahulu.')
       return
     }
@@ -438,7 +439,7 @@ export function AuthSplitLogin({
       password,
       {
         departmentId: isSection ? Number(departmentId) : null,
-        sectionId: isSection ? Number(sectionId) : null,
+        sectionId: isSection && requiresSection ? Number(sectionId) : null,
       },
       accountType
     )
@@ -547,15 +548,17 @@ export function AuthSplitLogin({
                           id={kiosk ? 'klf-section' : 'lm-section'}
                           value={sectionId}
                           onChange={setSectionId}
-                          disabled={!departmentId}
+                          disabled={!departmentId || !requiresSection}
                           align="right"
                           options={
                             !departmentId
                               ? [{ value: '', label: 'Pilih departemen dulu' }]
-                              : [
-                                  { value: '', label: 'Pilih section' },
-                                  ...(selectedDepartment?.sections ?? []).map((section) => ({ value: String(section.id), label: section.name })),
-                                ]
+                              : !requiresSection
+                                ? [{ value: '', label: 'Tanpa sub-section' }]
+                                : [
+                                    { value: '', label: 'Pilih section' },
+                                    ...(selectedDepartment?.sections ?? []).map((section) => ({ value: String(section.id), label: section.name })),
+                                  ]
                           }
                         />
                       </div>

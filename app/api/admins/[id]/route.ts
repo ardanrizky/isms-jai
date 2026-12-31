@@ -45,8 +45,15 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
       return NextResponse.json({ message: 'Pilih departemen dan section yang valid.' }, { status: 400 })
     }
     if (scope && scope.departmentId !== null) {
-      const section = await query('SELECT 1 FROM sections WHERE id = $1 AND department_id = $2', [scope.sectionId, scope.departmentId])
-      if (section.rows.length === 0) return NextResponse.json({ message: 'Section tidak ditemukan pada departemen yang dipilih.' }, { status: 400 })
+      if (scope.sectionId !== null) {
+        const section = await query('SELECT 1 FROM sections WHERE id = $1 AND department_id = $2', [scope.sectionId, scope.departmentId])
+        if (section.rows.length === 0) return NextResponse.json({ message: 'Section tidak ditemukan pada departemen yang dipilih.' }, { status: 400 })
+      } else {
+        const dept = await query('SELECT 1 FROM departments WHERE id = $1', [scope.departmentId])
+        if (dept.rows.length === 0) return NextResponse.json({ message: 'Departemen tidak ditemukan.' }, { status: 400 })
+        const hasSections = await query('SELECT 1 FROM sections WHERE department_id = $1 LIMIT 1', [scope.departmentId])
+        if (hasSections.rows.length > 0) return NextResponse.json({ message: 'Pilih section pada departemen yang dipilih.' }, { status: 400 })
+      }
     }
 
     if (body.role !== undefined) {

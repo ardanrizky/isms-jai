@@ -33,8 +33,8 @@ export function parseLoginScope(departmentRaw: unknown, sectionRaw: unknown): Lo
   if (departmentId === null) {
     return sectionId === null ? { departmentId: null, sectionId: null } : null
   }
-  // ponytail: section wajib saat departemen dipilih; longgarkan di sini kalau nanti butuh akun tingkat departemen.
-  if (sectionId === null) return null
+  // Department-level scope (sectionId = null) is valid for departments without sub-sections (e.g. QA);
+  // callers with DB access verify whether the selected department has sub-sections.
   return { departmentId, sectionId }
 }
 
