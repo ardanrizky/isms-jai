@@ -8,6 +8,7 @@
 
 import { NextRequest, NextResponse } from 'next/server'
 import { canPlaceOwnSlots, getByToken, parseSlots, saveRoleSlots, slotsFor } from '@/lib/procedure-approval'
+import { detectSignatureSlotsWithDetails } from '@/lib/auto-slots'
 import { isRateLimited } from '@/lib/rate-limit'
 
 export const dynamic = 'force-dynamic'
@@ -17,9 +18,25 @@ const clientIp = (request: NextRequest) =>
 
 export async function GET(request: NextRequest) {
   const token = request.nextUrl.searchParams.get('token') ?? ''
+  const detectOnly = request.nextUrl.searchParams.get('detect') === '1'
   try {
     const view = await getByToken(token)
     if (!view) return NextResponse.json({ message: 'Link tidak ditemukan atau sudah tidak berlaku.' }, { status: 404 })
+    if (detectOnly) {
+      if (!canPlaceOwnSlots(view)) {
+        return NextResponse.json({ message: 'Posisi tanda tangan tidak dapat diubah lagi untuk link ini.' }, { status: 409 })
+      }
+      const details = await detectSignatureSlotsWithDetails(
+        view.document.file_path,
+        view.cycle.map((step) => ({ code: step.role_code, title: step.role_title })),
+      )
+      return NextResponse.json({
+        slots: details.slots.filter((s) => s.role_code === view.step.role_code).map((s) => ({ ...s, date: null })),
+        hasText: details.reason !== 'scanned_no_text',
+        confidence: details.confidence,
+        reason: details.reason,
+      })
+    }
     return NextResponse.json({
       document: { control_no: view.document.control_no, title: view.document.title, revision: view.document.revision, file_path: view.document.file_path },
       // Every role in this signing chain, so the others' spots can be shown

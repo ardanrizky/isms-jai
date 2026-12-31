@@ -157,7 +157,7 @@ export function ProcedureFormModal({
   return (
     <div className="fixed inset-0 z-50 grid place-items-center bg-[color-mix(in_oklch,_var(--p-950)_50%,_transparent)] p-4">
       <div role="dialog" aria-modal="true" aria-label={isEdit ? 'Edit Dokumen' : 'Tambah Dokumen'} className="max-h-[92vh] w-full max-w-[520px] overflow-y-auto rounded-2xl bg-white p-6 shadow-[0_20px_50px_color-mix(in_oklch,_var(--p-950)_25%,_transparent)]">
-        <div className="mb-5 flex items-start justify-between">
+        <div className="sticky -top-6 z-20 -mx-6 -mt-6 mb-5 flex items-start justify-between bg-white px-6 pb-3 pt-6">
           <div>
             <div className="mb-1 text-[10px] font-bold uppercase tracking-[0.13em] text-[color:var(--p-muted)]">{DOC_KIND_INFO[kind].label}</div>
             <h2 className="text-[18px] font-bold text-[color:var(--p-800)]">{isEdit ? 'Edit Dokumen' : 'Tambah Dokumen'}</h2>

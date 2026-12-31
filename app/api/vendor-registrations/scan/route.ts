@@ -85,17 +85,17 @@ export async function POST(request: NextRequest) {
         `SELECT ${SELECT_COLUMNS} FROM vendor_registrations
          WHERE stage = 'active' AND entry_path = 'security' AND security_card_barcode = $1 ORDER BY entry_at DESC`, [barcode]
       )).rows)
-      if (holders.length > 1) return NextResponse.json({ result: 'choose', candidates: holders, message: 'Nomor ini dipakai di lebih dari satu jenis kartu — pilih tamunya.' })
+      if (holders.length > 1) return NextResponse.json({ result: 'choose', candidates: holders, message: 'Nomor ini dipakai di lebih dari satu jenis kartu: pilih tamunya.' })
       if (holders.length === 1) {
         const guest = holders[0]
         if (guest.at_work_area) {
-          return NextResponse.json({ result: 'blocked', registration: guest, message: `${guest.full_name} masih memegang kartu Lobby — tukar kembali di Lobby dulu, baru kartu Security bisa ditutup. (Kartu Lobby-nya hilang? Pakai "Tutup Manual" di daftar.)` }, { status: 409 })
+          return NextResponse.json({ result: 'blocked', registration: guest, message: `${guest.full_name} masih memegang kartu Lobby: tukar kembali di Lobby dulu, baru kartu Security bisa ditutup. (Kartu Lobby-nya hilang? Pakai "Tutup Manual" di daftar.)` }, { status: 409 })
         }
         const closed = await query<Row>(
           `UPDATE vendor_registrations SET stage = 'closed', current_card_type = NULL, at_work_area = false, exit_at = now()
            WHERE id = $1 AND stage = 'active' RETURNING ${SELECT_COLUMNS}`, [guest.id]
         )
-        return NextResponse.json({ result: 'out', registration: closed.rows[0] ?? guest, message: `Scan out — ${guest.full_name} keluar, kartu ${CARD_LABEL[guest.security_card_type]} dikembalikan.` })
+        return NextResponse.json({ result: 'out', registration: closed.rows[0] ?? guest, message: `Scan out: ${guest.full_name} keluar, kartu ${CARD_LABEL[guest.security_card_type]} dikembalikan.` })
       }
       // A companion holding a Security card coming back
       const compHolders = await query<{
@@ -120,22 +120,22 @@ export async function POST(request: NextRequest) {
         await query('UPDATE registration_ids SET returned_at = now() WHERE id = $1', [comp.comp_id])
         return NextResponse.json({
           result: 'out',
-          message: `Scan out — kartu Security ${barcode} dari anggota rombongan ${comp.name} (${comp.full_name}) dikembalikan.`
+          message: `Scan out: kartu Security ${barcode} dari anggota rombongan ${comp.name} (${comp.full_name}) dikembalikan.`
         })
       }
       // A Special Area ID card coming back: the permit's exit time becomes now.
       const areaReturn = await returnSpecialAreaCard(barcode, session.username)
       if (areaReturn) {
-        return NextResponse.json({ result: 'out', permit: areaReturn, message: `Scan out — kartu Special Area ${barcode} dari ${areaReturn.requester_name} dikembalikan. Jam keluar tercatat ${clock(areaReturn.to_at)}.` })
+        return NextResponse.json({ result: 'out', permit: areaReturn, message: `Scan out: kartu Special Area ${barcode} dari ${areaReturn.requester_name} dikembalikan. Jam keluar tercatat ${clock(areaReturn.to_at)}.` })
       }
       // A Photography ID card coming back: the permit's exit time becomes now.
       const photoReturn = await returnPhotographyCard(barcode, session.username)
       if (photoReturn) {
-        return NextResponse.json({ result: 'out', photo: photoReturn, message: `Scan out — kartu Photography ${barcode} dari ${photoReturn.requester_name} dikembalikan. Jam selesai tercatat ${clock(photoReturn.to_at)}.` })
+        return NextResponse.json({ result: 'out', photo: photoReturn, message: `Scan out: kartu Photography ${barcode} dari ${photoReturn.requester_name} dikembalikan. Jam selesai tercatat ${clock(photoReturn.to_at)}.` })
       }
       // "Pengembalian Kartu ID": this window only takes cards back — it never hands one out.
       if (body.mode === 'return') {
-        return NextResponse.json({ result: 'unknown', message: `Kartu ${barcode} tidak sedang dipakai tamu mana pun — tidak ada yang perlu dikembalikan.` })
+        return NextResponse.json({ result: 'unknown', message: `Kartu ${barcode} tidak sedang dipakai tamu mana pun: tidak ada yang perlu dikembalikan.` })
       }
       // nobody holds it: a card about to be handed to a guest who is waiting
       const waiting = (await query<Row>(
@@ -144,7 +144,7 @@ export async function POST(request: NextRequest) {
       if (waiting.length === 0) {
         return NextResponse.json({ result: 'unknown', message: 'Kartu ini tidak sedang dipakai, dan tidak ada tamu yang menunggu approval. Daftarkan tamunya dulu.' })
       }
-      return NextResponse.json({ result: 'in', candidates: waiting, message: 'Scan in — kartu ini belum dipakai. Berikan kepada:' })
+      return NextResponse.json({ result: 'in', candidates: waiting, message: 'Scan in: kartu ini belum dipakai. Berikan kepada:' })
     }
 
     // Admin Lobby
@@ -159,13 +159,13 @@ export async function POST(request: NextRequest) {
         const guest = arriving.find((row) => row.id === pick) ?? arriving[0]
         return NextResponse.json({ result: 'swap', registration: guest, message: `${guest.full_name} membawa kartu ${CARD_LABEL[guest.security_card_type]} Security.` })
       }
-      if (arriving.length > 1) return NextResponse.json({ result: 'choose', candidates: arriving, message: 'Nomor ini dipakai di lebih dari satu jenis kartu Security — pilih tamunya.' })
+      if (arriving.length > 1) return NextResponse.json({ result: 'choose', candidates: arriving, message: 'Nomor ini dipakai di lebih dari satu jenis kartu Security: pilih tamunya.' })
       if (found.length) return NextResponse.json({ result: 'blocked', registration: found[0], message: `${found[0].full_name} sudah menukar kartu Security ${barcode} dengan kartu Lobby.` })
       const waiting = (await query<{ n: string }>("SELECT count(*)::text AS n FROM vendor_registrations WHERE stage = 'pending_approval'")).rows[0]
       return NextResponse.json({ result: 'unknown', message: `Tidak ada tamu yang sedang memegang kartu Security ${barcode}.${Number(waiting.n) ? ' Mungkin tamunya belum di-approve di Pos Security.' : ''}` })
     }
     const holders = only((await query<Row>(`SELECT ${SELECT_COLUMNS} FROM vendor_registrations WHERE ${HOLDS_LOBBY_CARD} ORDER BY entry_at DESC`, [barcode])).rows)
-    if (holders.length > 1) return NextResponse.json({ result: 'choose', candidates: holders, message: 'Nomor ini dipakai di lebih dari satu jenis kartu — pilih tamunya.' })
+    if (holders.length > 1) return NextResponse.json({ result: 'choose', candidates: holders, message: 'Nomor ini dipakai di lebih dari satu jenis kartu: pilih tamunya.' })
     if (holders.length === 1) {
       const guest = holders[0]
       const card = CARD_LABEL[guest.current_card_type as CardType]
@@ -177,23 +177,23 @@ export async function POST(request: NextRequest) {
            SET current_card_type = security_card_type, ${column} = security_card_barcode, at_work_area = false
            WHERE id = $1 AND stage = 'active' RETURNING ${SELECT_COLUMNS}`, [guest.id]
         )
-        return NextResponse.json({ result: 'returned', registration: back.rows[0] ?? guest, message: `Scan out — kartu ${card} Lobby dari ${guest.full_name} diterima. Tamu kembali memegang kartu ${CARD_LABEL[guest.security_card_type]} Security.` })
+        return NextResponse.json({ result: 'returned', registration: back.rows[0] ?? guest, message: `Scan out: kartu ${card} Lobby dari ${guest.full_name} diterima. Tamu kembali memegang kartu ${CARD_LABEL[guest.security_card_type]} Security.` })
       }
       const closed = await query<Row>(
         `UPDATE vendor_registrations SET stage = 'closed', current_card_type = NULL, exit_at = now()
          WHERE id = $1 AND stage = 'active' RETURNING ${SELECT_COLUMNS}`, [guest.id]
       )
-      return NextResponse.json({ result: 'out', registration: closed.rows[0] ?? guest, message: `Scan out — ${guest.full_name} keluar, kartu ${card} dikembalikan.` })
+      return NextResponse.json({ result: 'out', registration: closed.rows[0] ?? guest, message: `Scan out: ${guest.full_name} keluar, kartu ${card} dikembalikan.` })
     }
     // A Special Area ID card coming back: the permit's exit time becomes now.
     const areaReturn = await returnSpecialAreaCard(barcode, session.username)
     if (areaReturn) {
-      return NextResponse.json({ result: 'out', permit: areaReturn, message: `Scan out — kartu Special Area ${barcode} dari ${areaReturn.requester_name} dikembalikan. Jam keluar tercatat ${clock(areaReturn.to_at)}.` })
+      return NextResponse.json({ result: 'out', permit: areaReturn, message: `Scan out: kartu Special Area ${barcode} dari ${areaReturn.requester_name} dikembalikan. Jam keluar tercatat ${clock(areaReturn.to_at)}.` })
     }
     // A Photography ID card coming back: the permit's exit time becomes now.
     const photoReturn = await returnPhotographyCard(barcode, session.username)
     if (photoReturn) {
-      return NextResponse.json({ result: 'out', photo: photoReturn, message: `Scan out — kartu Photography ${barcode} dari ${photoReturn.requester_name} dikembalikan. Jam selesai tercatat ${clock(photoReturn.to_at)}.` })
+      return NextResponse.json({ result: 'out', photo: photoReturn, message: `Scan out: kartu Photography ${barcode} dari ${photoReturn.requester_name} dikembalikan. Jam selesai tercatat ${clock(photoReturn.to_at)}.` })
     }
     // "Pengembalian Kartu ID": this window only takes Lobby cards back — it never starts a swap.
     if (body.mode === 'return') {
@@ -202,17 +202,17 @@ export async function POST(request: NextRequest) {
          WHERE stage = 'active' AND entry_path = 'security' AND NOT at_work_area AND security_card_barcode = $1 LIMIT 1`, [barcode]
       )).rows[0]
       return NextResponse.json(security
-        ? { result: 'blocked', registration: security, message: `Ini kartu ${CARD_LABEL[security.security_card_type]} Security milik ${security.full_name} — dikembalikan di Pos Security, bukan di Lobby.` }
-        : { result: 'unknown', message: 'Kartu ini tidak sedang dipakai tamu mana pun — tidak ada yang perlu dikembalikan.' })
+        ? { result: 'blocked', registration: security, message: `Ini kartu ${CARD_LABEL[security.security_card_type]} Security milik ${security.full_name}: dikembalikan di Pos Security, bukan di Lobby.` }
+        : { result: 'unknown', message: 'Kartu ini tidak sedang dipakai tamu mana pun: tidak ada yang perlu dikembalikan.' })
     }
     // a guest arriving from Pos Security with its card
     const arriving = only((await query<Row>(
       `SELECT ${SELECT_COLUMNS} FROM vendor_registrations
        WHERE stage = 'active' AND entry_path = 'security' AND NOT at_work_area AND security_card_barcode = $1 ORDER BY entry_at DESC`, [barcode]
     )).rows)
-    if (arriving.length > 1) return NextResponse.json({ result: 'choose', candidates: arriving, message: 'Nomor ini dipakai di lebih dari satu jenis kartu Security — pilih tamunya.' })
+    if (arriving.length > 1) return NextResponse.json({ result: 'choose', candidates: arriving, message: 'Nomor ini dipakai di lebih dari satu jenis kartu Security: pilih tamunya.' })
     if (arriving.length === 1) {
-      return NextResponse.json({ result: 'swap', registration: arriving[0], message: `Scan in — ${arriving[0].full_name} membawa kartu ${CARD_LABEL[arriving[0].security_card_type]} Security. Scan kartu Lobby yang akan diberikan.` })
+      return NextResponse.json({ result: 'swap', registration: arriving[0], message: `Scan in: ${arriving[0].full_name} membawa kartu ${CARD_LABEL[arriving[0].security_card_type]} Security. Scan kartu Lobby yang akan diberikan.` })
     }
     // Nobody holds it: the number itself says what kind of Lobby card it is.
     const kind = lobbyCardKind(barcode)

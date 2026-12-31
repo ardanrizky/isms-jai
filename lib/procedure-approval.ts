@@ -32,7 +32,7 @@ import { isDeliverableEmail } from '@/lib/email-address'
 import { adminRecipients } from '@/lib/admin-recipients'
 import { parseSalutation, type Salutation } from '@/lib/salutation'
 import { docKindInfo, type DocKind } from '@/lib/document-kinds'
-import { reviewBoxes, reviewFormSummary, type ReviewFormData } from '@/lib/review-form'
+import { reviewBoxes, reviewBoxesForRoles, reviewFormSummary, type ReviewFormData } from '@/lib/review-form'
 import { recordNotification } from '@/lib/admin-notifications'
 
 export type ApproverRole = {
@@ -169,7 +169,8 @@ export function ensureApprovalSchema() {
           w real NOT NULL,
           h real NOT NULL,
           updated_at timestamptz NOT NULL DEFAULT now(),
-          PRIMARY KEY (document_id, role_code)
+          seq integer NOT NULL DEFAULT 0,
+          PRIMARY KEY (document_id, file_path, role_code, seq)
         )`)
       // Optional box in the TANGGAL column of the same row, where the approval
       // date is printed (same coordinate system as the QR box).
@@ -179,11 +180,11 @@ export function ensureApprovalSchema() {
       // A role may sign in more than one place (copies of the same QR, e.g. a
       // signature table on two pages): seq numbers them per role.
       await query('ALTER TABLE procedure_signature_slots ADD COLUMN IF NOT EXISTS seq integer NOT NULL DEFAULT 0')
-      await query('ALTER TABLE procedure_signature_slots DROP CONSTRAINT IF EXISTS procedure_signature_slots_pkey')
-      await query('CREATE UNIQUE INDEX IF NOT EXISTS procedure_signature_slots_role_seq ON procedure_signature_slots (document_id, role_code, seq)')
+      await query('CREATE UNIQUE INDEX IF NOT EXISTS procedure_signature_slots_file_role_seq ON procedure_signature_slots (document_id, file_path, role_code, seq)')
       // When an ISM Admin last dismissed this document's bell notification
       // (Disahkan / Perlu Revisi); a newer decision brings it back.
       await query('ALTER TABLE procedure_documents ADD COLUMN IF NOT EXISTS notice_ack_at timestamptz')
+      await query("ALTER TABLE procedure_documents ADD COLUMN IF NOT EXISTS slot_meta jsonb NOT NULL DEFAULT '{}'::jsonb")
       // "Minta Revisi": the approver's notes, each optionally pinned to a spot
       // on the document (page + fractions, top-left origin). page NULL = the
       // general note. decision_note on the step keeps a plain-text summary.
@@ -433,10 +434,13 @@ export async function startApprovalCycle(documentId: number, roleCodes: string[]
     await setDocumentStatus(documentId, 'pending')
     return true
   })
-  // Sheets on the boxed template (PREPARED / CHECKED / APPROVED …): the QR
-  // spots are found from the box headings in the file itself, before the
-  // first approver opens it.
-  if (started && placesQrItself(doc.kind)) await autoPlaceSlots(documentId)
+  // Auto-detect QR spots for both the main document and any attached Form
+  // Review right when the approval cycle starts (when editing "Tanpa pengesahan"
+  // to add approvers, or uploading a new document). If the file has no
+  // recognizable table/boxes, slots stay empty until manually placed or approved.
+  if (started) await autoPlaceSlots(documentId, 'document')
+  if (started && doc.review_form_path) await autoPlaceSlots(documentId, 'review')
+  if (started && doc.review_form_path) await autoPlaceSlots(documentId, 'review')
   // Emailing the first approver happens after the commit, straight away.
   // Nobody places a QR when signing: the approver only presses Setujui, and
   // a QR shows on the document once its approver has approved.
@@ -470,47 +474,110 @@ export function placesQrItself(kind: DocKind) {
   return kind === 'review_form' || usesSignatureBoxes(kind)
 }
 
+export type SlotMetaEntry = { confidence: 'high' | 'low'; reason: string }
+
+export async function setSlotMeta(
+  documentId: number,
+  part: 'document' | 'review',
+  confidence: 'high' | 'low',
+  reason: string,
+) {
+  await ensureApprovalSchema()
+  await query(
+    `UPDATE procedure_documents
+     SET slot_meta = COALESCE(slot_meta, '{}'::jsonb) || jsonb_build_object($2::text, jsonb_build_object('confidence', $3::text, 'reason', $4::text))
+     WHERE id = $1`,
+    [documentId, part, confidence, reason]
+  ).catch(() => {})
+}
+
 /**
  * Places the approvers' QR spots automatically from the signature-box
- * headings in the document's file (lib/auto-slots.ts) — only for positions
- * that have no spot on the current file yet, so hand-placed ones are kept.
- * Returns how many positions were placed. Never throws: a file the headings
- * can't be read from just keeps the manual "Atur Posisi QR".
+ * headings and vector borders in the document's file (lib/auto-slots.ts) —
+ * only for positions that have no spot on the current file yet, so
+ * hand-placed ones are kept. Records auto-detection confidence in slot_meta.
  */
-export async function autoPlaceSlots(documentId: number): Promise<number> {
+export async function autoPlaceSlots(documentId: number, part: 'document' | 'review' = 'document'): Promise<number> {
   try {
     const doc = await getDocument(documentId)
     if (!doc) return 0
-    const existing = await slotsFor(doc.id, doc.file_path)
+    const targetPath = part === 'review' ? doc.review_form_path : doc.file_path
+    if (!targetPath) return 0
+    const existing = await slotsFor(doc.id, targetPath)
     const placed = new Set(existing.map((slot) => slot.role_code))
-    const all = (await query<{ role_code: string; role_title: string }>(
+    const allSteps = (await query<{ role_code: string; role_title: string }>(
       `SELECT role_code, role_title FROM procedure_approvals
        WHERE document_id = $1 AND revision = $2 AND status <> 'cancelled' ORDER BY step`,
       [doc.id, doc.revision]
     )).rows
-    const steps = all.filter((step) => !placed.has(step.role_code))
+    const reviewCodes = doc.review_roles ?? []
+    const scoped = part === 'review'
+      ? (reviewCodes.length ? allSteps.filter((s) => reviewCodes.includes(s.role_code)) : allSteps)
+      : (doc.review_form_path && reviewCodes.length ? allSteps.filter((s) => !reviewCodes.includes(s.role_code)) : allSteps)
+    const steps = scoped.filter((step) => !placed.has(step.role_code))
     if (!steps.length) return 0
-    const { detectSignatureSlots, detectReviewFormLayout } = await import('@/lib/auto-slots')
+    const { detectSignatureSlotsWithDetails, detectReviewFormLayoutWithDetails, detectDefaultSlots } = await import('@/lib/auto-slots')
     let found: SignatureSlot[]
-    if (doc.kind === 'review_form') {
-      // The form's three boxes, each with its QR and "/ /" date line — measured on this copy of the form.
-      const layout = await detectReviewFormLayout(doc.file_path)
-      const boxes = reviewBoxes(all.map((step) => step.role_title))
-      found = all.flatMap((step, i) => {
+    let confidence: 'high' | 'low' = 'high'
+    let reason = 'matched_vector_table'
+
+    if (part === 'review' || doc.kind === 'review_form') {
+      const details = await detectReviewFormLayoutWithDetails(targetPath)
+      const layout = details.layout
+      confidence = details.confidence
+      reason = details.reason
+      const boxes = part === 'review'
+        ? reviewBoxesForRoles(scoped.map((step) => ({ code: step.role_code, title: step.role_title })))
+        : reviewBoxes(scoped.map((step) => step.role_title))
+      found = scoped.flatMap((step, i) => {
         const spot = boxes[i] ? layout?.slots[boxes[i]!] : undefined
         return spot && !placed.has(step.role_code) ? [{ ...spot, role_code: step.role_code }] : []
       })
+      if (part === 'review') {
+        const missing = steps.filter((step) => !found.some((slot) => slot.role_code === step.role_code)).map((step) => step.role_code)
+        if (missing.length) {
+          found = [...found, ...await detectDefaultSlots(targetPath, missing)]
+          confidence = 'low'
+          if (reason === 'matched_vector_table' || !layout) reason = found.length === missing.length ? 'fallback_corner' : 'table_lines_not_found'
+        }
+      }
     } else {
-      found = await detectSignatureSlots(doc.file_path, steps.map((step) => ({ code: step.role_code, title: step.role_title })))
+      const details = await detectSignatureSlotsWithDetails(targetPath, steps.map((step) => ({ code: step.role_code, title: step.role_title })))
+      found = details.slots
+      confidence = details.confidence
+      reason = details.reason
+      if (autoPlacesEveryQr(doc.kind) || details.slots.length > 0) {
+        const missing = steps.filter((step) => !found.some((slot) => slot.role_code === step.role_code)).map((step) => step.role_code)
+        // Only fall back to bottom-right corner on Working Standard or for steps already approved
+        const approvedSet = new Set(
+          (await query<{ role_code: string }>(
+            "SELECT role_code FROM procedure_approvals WHERE document_id = $1 AND revision = $2 AND status = 'approved'",
+            [doc.id, doc.revision]
+          )).rows.map((r) => r.role_code)
+        )
+        const needFallback = autoPlacesEveryQr(doc.kind) ? missing : missing.filter((code) => approvedSet.has(code))
+        if (needFallback.length) {
+          found = [...found, ...await detectDefaultSlots(targetPath, needFallback)]
+          confidence = 'low'
+          if (!details.slots.length && reason === 'headings_not_found') reason = 'fallback_corner'
+        }
+      } else {
+        // Check if any step is already approved without any detected slot -> safe corner fallback
+        const approvedMissing = (await query<{ role_code: string }>(
+          "SELECT role_code FROM procedure_approvals WHERE document_id = $1 AND revision = $2 AND status = 'approved'",
+          [doc.id, doc.revision]
+        )).rows.map((r) => r.role_code).filter((code) => !placed.has(code) && steps.some((s) => s.role_code === code))
+        if (approvedMissing.length) {
+          found = [...found, ...await detectDefaultSlots(targetPath, approvedMissing)]
+          confidence = 'low'
+          reason = 'fallback_corner'
+        }
+      }
     }
-    // Working Standard: whoever is still without a spot gets the default one.
-    if (autoPlacesEveryQr(doc.kind)) {
-      const { detectDefaultSlots } = await import('@/lib/auto-slots')
-      const missing = steps.filter((step) => !found.some((slot) => slot.role_code === step.role_code)).map((step) => step.role_code)
-      found = [...found, ...await detectDefaultSlots(doc.file_path, missing)]
-    }
+
+    await setSlotMeta(doc.id, part, confidence, reason)
     if (!found.length) return 0
-    await saveSlots(doc.id, doc.file_path, [...existing, ...found])
+    await saveSlots(doc.id, targetPath, [...existing, ...found])
     return found.length
   } catch (error) {
     console.error('[procedure-approval/autoPlaceSlots]', (error as Error).message)
@@ -1365,6 +1432,20 @@ export async function slotCounts(documentIds: number[]): Promise<Map<number, num
   return map
 }
 
+export async function reviewSlotCounts(documentIds: number[]): Promise<Map<number, number>> {
+  await ensureApprovalSchema()
+  const map = new Map<number, number>()
+  if (documentIds.length === 0) return map
+  const result = await query<{ document_id: number; count: string }>(
+    `SELECT s.document_id, COUNT(DISTINCT s.role_code) AS count FROM procedure_signature_slots s
+     JOIN procedure_documents d ON d.id = s.document_id AND d.review_form_path = s.file_path
+     WHERE s.document_id = ANY($1) AND d.review_form_path IS NOT NULL GROUP BY s.document_id`,
+    [documentIds]
+  )
+  for (const row of result.rows) map.set(row.document_id, Number(row.count))
+  return map
+}
+
 // Validates placements sent by an editor: known roles only, fractions in
 // 0–1, sane sizes, at most MAX_SLOTS_PER_ROLE per role. Invalid entries are
 // dropped; an invalid date box is just cleared.
@@ -1411,24 +1492,22 @@ async function insertSlots(documentId: number, filePath: string, slots: Signatur
   }
 }
 
-// ISM Admin: replaces every role's placements on the document.
+// ISM Admin: replaces every role's placements on this specific file (main doc or Form Review).
 export async function saveSlots(documentId: number, filePath: string, slots: SignatureSlot[]) {
   await ensureApprovalSchema()
-  // Delete + re-insert as one unit: a failed insert never leaves the
-  // document with no QR spots.
+  // Delete + re-insert as one unit scoped to filePath so Form Review and main
+  // document slots on the same document_id never overwrite each other.
   await withTransaction(async () => {
-    await query('DELETE FROM procedure_signature_slots WHERE document_id = $1', [documentId])
+    await query('DELETE FROM procedure_signature_slots WHERE document_id = $1 AND file_path = $2', [documentId, filePath])
     await insertSlots(documentId, filePath, slots)
   })
 }
 
-// Approver (via their email link): replaces only their own role's placements.
+// Approver (via their email link): replaces only their own role's placements on this file.
 export async function saveRoleSlots(documentId: number, filePath: string, roleCode: string, slots: SignatureSlot[]) {
   await ensureApprovalSchema()
   await withTransaction(async () => {
-    await query('DELETE FROM procedure_signature_slots WHERE document_id = $1 AND role_code = $2', [documentId, roleCode])
-    // Placements for an older file of this document are stale — drop them too.
-    await query('DELETE FROM procedure_signature_slots WHERE document_id = $1 AND file_path <> $2', [documentId, filePath])
+    await query('DELETE FROM procedure_signature_slots WHERE document_id = $1 AND file_path = $2 AND role_code = $3', [documentId, filePath, roleCode])
     await insertSlots(documentId, filePath, slots.filter((s) => s.role_code === roleCode))
   })
 }

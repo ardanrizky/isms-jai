@@ -33,7 +33,10 @@ export async function GET(request: NextRequest) {
     // from the portal (a sheet uploaded before that existed, when the link is
     // opened); any other document, from the Admin ISM ("Atur posisi QR").
     // qrAutoPlaced: this approver's QR has its place on the document already.
-    if (placesQrItself(view.document.kind) && view.step.revision === view.document.revision) await autoPlaceSlots(view.document.id)
+    if (view.step.revision === view.document.revision) {
+      await autoPlaceSlots(view.document.id, 'document')
+      if (view.document.review_form_path) await autoPlaceSlots(view.document.id, 'review')
+    }
     const qrAutoPlaced = (await slotsFor(view.document.id, view.document.file_path)).some((slot) => slot.role_code === view.step.role_code)
     // Approving asks for the code from the e-mail (steps sent before codes existed don't).
     const code = await approvalCodeRequired(view.step.id)

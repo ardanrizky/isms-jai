@@ -114,7 +114,7 @@ export async function PATCH(request: NextRequest) {
       [ids]
     )
     if (scopes.rows.length !== 1 || Number(scopes.rows[0].n) !== ids.length) {
-      return NextResponse.json({ message: 'Daftar dokumen sudah berubah — muat ulang halaman lalu coba lagi.' }, { status: 409 })
+      return NextResponse.json({ message: 'Daftar dokumen sudah berubah: muat ulang halaman lalu coba lagi.' }, { status: 409 })
     }
     // …and it must be the whole list, so every position is set exactly once.
     const scope = scopes.rows[0]
@@ -122,7 +122,7 @@ export async function PATCH(request: NextRequest) {
       'SELECT count(*) AS n FROM documents WHERE department_id = $1 AND section_id IS NOT DISTINCT FROM $2', [scope.department_id, scope.section_id]
     )).rows[0].n)
     if (total !== ids.length) {
-      return NextResponse.json({ message: 'Daftar dokumen sudah berubah — muat ulang halaman lalu coba lagi.' }, { status: 409 })
+      return NextResponse.json({ message: 'Daftar dokumen sudah berubah: muat ulang halaman lalu coba lagi.' }, { status: 409 })
     }
     await query(
       'UPDATE documents d SET sort_order = v.position FROM unnest($1::int[]) WITH ORDINALITY AS v(id, position) WHERE d.id = v.id',

@@ -20,7 +20,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     const code = request.nextUrl.searchParams.get('code')
     const allowed = !!getKioskAdminFromRequest(request) || (!!code && req?.verification_code === code)
     if (!req || !allowed) return NextResponse.json({ message: 'Dokumen tidak ditemukan atau kode verifikasi salah.' }, { status: 404 })
-    if (req.status === 'pending' || !req.verification_code) return NextResponse.json({ message: 'Pengajuan belum diputuskan — form PDF belum tersedia.' }, { status: 400 })
+    if (req.status === 'pending' || !req.verification_code) return NextResponse.json({ message: 'Pengajuan belum diputuskan: form PDF belum tersedia.' }, { status: 400 })
 
     const bytes = await buildSpecialAreaPdf(req, `${await verifyBaseUrl(request.nextUrl.origin)}${req.verification_code}`)
     return new NextResponse(Buffer.from(bytes), {

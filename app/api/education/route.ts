@@ -173,7 +173,7 @@ export async function PATCH(request: NextRequest) {
     const total = Number((await query<{ n: string }>('SELECT count(*) AS n FROM education_documents')).rows[0].n)
     const known = Number((await query<{ n: string }>('SELECT count(*) AS n FROM education_documents WHERE id = ANY($1)', [ids])).rows[0].n)
     if (known !== ids.length || total !== ids.length) {
-      return NextResponse.json({ message: 'Daftar dokumen sudah berubah — muat ulang halaman lalu coba lagi.' }, { status: 409 })
+      return NextResponse.json({ message: 'Daftar dokumen sudah berubah: muat ulang halaman lalu coba lagi.' }, { status: 409 })
     }
     await query(
       'UPDATE education_documents d SET sort_order = v.position FROM unnest($1::int[]) WITH ORDINALITY AS v(id, position) WHERE d.id = v.id',

@@ -37,6 +37,8 @@ import { API_BASE_PATH } from '@/lib/config'
 import { loadPdfJs } from '@/lib/pdfjs-loader'
 import { PdfPages, loadPageRatios, scrollToPage, scrollToSpot } from '@/components/documents/PdfPages'
 import { useEscapeClose } from '@/hooks/useEscapeClose'
+import { defaultDateBoxBelow, normalizeSquareBox, resizeSquareSlot } from '@/lib/qr-slot-geometry'
+import { reviewBoxesForRoles } from '@/lib/review-form'
 
 type Box = { x: number; y: number; w: number; h: number }
 // A QR placement as stored; date = where the approval date is printed.
@@ -114,13 +116,29 @@ function findDateColumn(phrases: Phrase[]): DateCol | null {
   return null
 }
 
-// Date box for a QR box: same row, inside the TANGGAL column.
-function dateInColumn(slot: Box, col: DateCol): Box {
+// Compact 1-row date box inside the TANGGAL column on the QR's row.
+function dateInColumn(slot: Box, col: DateCol, pageRatio = 1.414): Box {
   const w = col.right - col.left
-  return { x: col.left + w * 0.05, y: slot.y, w: w * 0.9, h: slot.h }
+  const compactH = Math.min(slot.h, Math.max(0.014, (slot.w / pageRatio) * 0.28))
+  return { x: col.left + w * 0.05, y: slot.y + (slot.h - compactH) / 2, w: w * 0.9, h: compactH }
 }
 
-function detectOnPage(phrases: Phrase[], page: number, roles: Role[]): Placement[] {
+type SlashHint = { cx: number; y: number }
+
+function findSlashHints(phrases: Phrase[]): SlashHint[] {
+  const slashes = phrases.filter((p) => p.text.trim() === '/').sort((a, b) => a.y - b.y || a.cx - b.cx)
+  const hints: SlashHint[] = []
+  for (let i = 0; i < slashes.length - 1; i++) {
+    const a = slashes[i], b = slashes[i + 1]
+    if (Math.abs(a.y - b.y) < 0.008 && b.cx - a.cx > 0.01 && b.cx - a.cx < 0.1) {
+      hints.push({ cx: (a.cx + b.cx) / 2, y: a.y + a.h * 0.85 })
+      i++
+    }
+  }
+  return hints
+}
+
+function detectOnPage(phrases: Phrase[], page: number, roles: Role[], pageRatio: number): Placement[] {
   const found: Placement[] = []
   const dateCol = findDateColumn(phrases)
 
@@ -151,40 +169,56 @@ function detectOnPage(phrases: Phrase[], page: number, roles: Role[]): Placement
         .sort((a, b) => Math.abs(a.cy - p.cy) - Math.abs(b.cy - p.cy))[0]
       const cy = name ? name.cy : p.cy
       const h = rowH * 0.86
-      const qr = { x: colLeft + colW * 0.05, y: cy - h / 2, w: colW * 0.9, h }
-      found.push({ role_code: role.code, page, ...qr, date: dateCol ? dateInColumn(qr, dateCol) : null })
+      const rawQr = { x: colLeft + colW * 0.05, y: cy - h / 2, w: colW * 0.9, h }
+      const qr = normalizeSquareBox(rawQr, pageRatio)
+      found.push({ role_code: role.code, page, ...qr, date: null })
     }
   }
 
-  // B) "Approval | Checked | Prepared" signature boxes with the role code inside
-  const heads = phrases.filter((p) => /^(APPROVAL|APPROVED|CHECKED|PREPARED|MENYETUJUI|DIPERIKSA|DIBUAT)$/.test(p.compact))
+  // B) "Approval | Checked | Prepared" signature boxes (2 or 3 columns)
+  const heads = phrases.filter((p) => /^(APPROVAL|APPROVED|CHECKED|PREPARED|MENYETUJUI|DIPERIKSA|DIBUAT)((BY|OLEH))?$/.test(p.compact))
   if (heads.length >= 2) {
     const centers = heads.map((h) => h.cx).sort((a, b) => a - b)
     const spacing = Math.min(...centers.slice(1).map((c, i) => c - centers[i]).filter((d) => d > 0.01), 0.3)
-    for (const role of roles) {
-      if (found.some((f) => f.role_code === role.code)) continue
+    const boxKinds = reviewBoxesForRoles(roles)
+    const boxHeading = (kind: 'approval' | 'checked' | 'prepared') => {
+      if (kind === 'prepared') return heads.find((h) => /^(PREPARED|DIBUAT)/.test(h.compact))
+      if (kind === 'checked') return heads.find((h) => /^(CHECKED|DIPERIKSA)/.test(h.compact))
+      return heads.find((h) => /^(APPROVAL|APPROVED|MENYETUJUI)/.test(h.compact))
+    }
+    roles.forEach((role, idx) => {
+      if (found.some((f) => f.role_code === role.code)) return
       for (const head of heads) {
         const code = phrases.find((p) => p.compact === role.code && Math.abs(p.cx - head.cx) < spacing / 2 && p.cy > head.cy && p.cy - head.cy < spacing * 1.2)
         if (!code) continue
         const w = spacing * 0.8
         const h = Math.min(spacing * 0.62, (code.cy - head.cy) * 1.7)
-        found.push({ role_code: role.code, page, x: code.cx - w / 2, y: code.cy - h / 2, w, h })
-        break
+        const qr = normalizeSquareBox({ x: code.cx - w / 2, y: code.cy - h / 2, w, h }, pageRatio)
+        found.push({ role_code: role.code, page, ...qr })
+        return
       }
-    }
+      const mapped = boxKinds[idx]
+      const head = mapped ? boxHeading(mapped) : undefined
+      if (head) {
+        const w = spacing * 0.72
+        const h = w / pageRatio
+        const qr = normalizeSquareBox({ x: head.cx - w / 2, y: head.y + head.h * 1.6, w, h }, pageRatio)
+        found.push({ role_code: role.code, page, ...qr })
+      }
+    })
   }
   return found
 }
 
 // Every signature spot for these roles, on every page (a document may carry
 // its signature table more than once).
-async function autoDetect(pdf: PDFDocumentProxy, roles: Role[]): Promise<{ slots: Placement[]; hasText: boolean }> {
+async function autoDetect(pdf: PDFDocumentProxy, roles: Role[], pageRatios: number[]): Promise<{ slots: Placement[]; hasText: boolean }> {
   const slots: Placement[] = []
   let hasText = false
   for (let i = 0; i < pdf.numPages; i++) {
     const phrases = await pagePhrases(pdf, i)
     if (phrases.length) hasText = true
-    for (const s of detectOnPage(phrases, i, roles)) {
+    for (const s of detectOnPage(phrases, i, roles, pageRatios[i] ?? 1.414)) {
       if (slots.filter((x) => x.role_code === s.role_code).length < MAX_PER_ROLE) slots.push(s)
     }
   }
@@ -202,10 +236,13 @@ type EditorProps = {
   saveLabel?: string
   /** Optional second action under the save button (e.g. approve without placing). */
   secondaryAction?: { label: string; run: () => void }
+  /** 'document' = prosedur utama, 'review' = Form Review yang menempel pada dokumen. */
+  part?: 'document' | 'review'
 } & ({ documentId: number; token?: undefined } | { token: string; documentId?: undefined })
 
-export function SignatureSlotEditor({ documentId, token, onClose, onSaved, saveLabel, secondaryAction }: EditorProps) {
+export function SignatureSlotEditor({ documentId, token, onClose, onSaved, saveLabel, secondaryAction, part = 'document' }: EditorProps) {
   const approverMode = token !== undefined
+  const isReviewPart = !approverMode && part === 'review'
   const [doc, setDoc] = useState<{ control_no: string; title: string; revision: number; file_path: string } | null>(null)
   const [roles, setRoles] = useState<Role[]>([])
   const [editableRoles, setEditableRoles] = useState<string[]>([])
@@ -215,6 +252,7 @@ export function SignatureSlotEditor({ documentId, token, onClose, onSaved, saveL
   // The page currently in view (all pages are shown in one scrolling column).
   const [pageIndex, setPageIndex] = useState(0)
   const [ratios, setRatios] = useState<number[]>([])
+  const ratiosRef = useRef<number[]>([])
   const [loadError, setLoadError] = useState<string | null>(null)
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null)
   const [busy, setBusy] = useState<'detect' | 'save' | null>(null)
@@ -222,6 +260,8 @@ export function SignatureSlotEditor({ documentId, token, onClose, onSaved, saveL
   // TANGGAL column per page (null = none found / scanned page).
   const [dateCols, setDateCols] = useState<Record<number, DateCol | null>>({})
   const dateColsRef = useRef<Record<number, DateCol | null>>({})
+  const slashHintsRef = useRef<Record<number, SlashHint[]>>({})
+  const suggestedDatesRef = useRef<Record<string, Box>>({})
   // Placements whose date box was dragged by hand: it then keeps its own
   // column and only follows the QR's row.
   const manualDate = useRef<Set<string>>(new Set())
@@ -251,7 +291,7 @@ export function SignatureSlotEditor({ documentId, token, onClose, onSaved, saveL
       try {
         const url = approverMode
           ? `${API_BASE_PATH}/api/prosedur-isms/approval/slots?token=${encodeURIComponent(token!)}`
-          : `${API_BASE_PATH}/api/prosedur-isms/${documentId}/slots`
+          : `${API_BASE_PATH}/api/prosedur-isms/${documentId}/slots${isReviewPart ? '?part=review' : ''}`
         const res = await fetch(url, { cache: 'no-store' })
         const data = await res.json()
         if (!res.ok) throw new Error(data.message)
@@ -263,10 +303,11 @@ export function SignatureSlotEditor({ documentId, token, onClose, onSaved, saveL
         setRoles(data.roles)
         setEditableRoles(editable)
         setSlots(saved)
+        suggestedDatesRef.current = (data.suggestedDates as Record<string, Box> | undefined) ?? {}
         setHeld(!approverMode && !!data.held)
         // Straight into drawing for the first position that has no box yet.
         if (!approverMode) setDrawRole((data.roles as Role[]).find((r) => editable.includes(r.code) && !saved.some((s) => s.role_code === r.code))?.code ?? null)
-        if (!approverMode && !editable.length) setMessage({ ok: false, text: 'Belum ada approver yang menyetujui. Posisi QR bisa diatur setelah approver menekan Setujui.' })
+        if (!approverMode && !editable.length) setMessage({ ok: false, text: 'Dokumen ini belum memiliki approver untuk diatur posisi QR-nya.' })
         if (approverMode && !data.editable) setMessage({ ok: false, text: 'Posisi tanda tangan tidak dapat diubah lagi untuk link ini.' })
         const pdfjs = await loadPdfJs()
         // Approvers have no session: their token opens the not-yet-published file.
@@ -277,6 +318,7 @@ export function SignatureSlotEditor({ documentId, token, onClose, onSaved, saveL
         const pageRatios = await loadPageRatios(loaded)
         if (cancelled) return
         setPdf(loaded)
+        ratiosRef.current = pageRatios
         setRatios(pageRatios)
         // Open scrolled to a page holding one of my spots (else any spot);
         // otherwise at the top, so the whole document reads from page 1.
@@ -286,18 +328,22 @@ export function SignatureSlotEditor({ documentId, token, onClose, onSaved, saveL
         // Find the TANGGAL column on every page. A saved QR without a date box
         // stays without one — the date may have been switched off on purpose.
         const cols: Record<number, DateCol | null> = {}
+        const slashes: Record<number, SlashHint[]> = {}
         for (let i = 0; i < loaded.numPages; i++) {
-          cols[i] = findDateColumn(await pagePhrases(loaded, i).catch(() => []))
+          const phrases = await pagePhrases(loaded, i).catch(() => [])
+          cols[i] = findDateColumn(phrases)
+          slashes[i] = findSlashHints(phrases)
           if (cancelled) return
         }
         dateColsRef.current = cols
+        slashHintsRef.current = slashes
         setDateCols(cols)
         // A saved date box that isn't where the TANGGAL column would put it
         // was placed by hand — it keeps its own spot.
         for (const s of saved) {
           const col = cols[s.page]
           if (!s.date || !col) continue
-          const auto = dateInColumn(s, col)
+          const auto = dateInColumn(s, col, pageRatios[s.page] ?? 1.414)
           if (Math.abs(auto.x - s.date.x) + Math.abs(auto.y - s.date.y) + Math.abs(auto.w - s.date.w) > 0.003) manualDate.current.add(s.key)
         }
       } catch (error) {
@@ -305,7 +351,7 @@ export function SignatureSlotEditor({ documentId, token, onClose, onSaved, saveL
       }
     })()
     return () => { cancelled = true }
-  }, [documentId, token, approverMode])
+  }, [documentId, token, approverMode, isReviewPart])
 
   // Once the pages are laid out, jump to the starting page.
   useEffect(() => {
@@ -322,7 +368,8 @@ export function SignatureSlotEditor({ documentId, token, onClose, onSaved, saveL
     if (!prev.date) return null
     if (manualDate.current.has(prev.key)) return prev.date
     const col = dateColsRef.current[next.page]
-    if (col) return dateInColumn(next, col)
+    const ratio = ratiosRef.current[next.page] ?? 1.414
+    if (col && next.x + next.w <= col.left + 0.01) return dateInColumn(next, col, ratio)
     // Keep matching the QR's height while the two were the same size.
     const h = Math.abs(prev.date.h - prev.h) < 1e-6 ? next.h : prev.date.h
     const x = prev.date.x + (next.x - prev.x)
@@ -334,19 +381,45 @@ export function SignatureSlotEditor({ documentId, token, onClose, onSaved, saveL
     }
   }
 
-  // A new QR gets a date box only where the page has a TANGGAL column;
-  // anywhere else the date is switched on by hand when wanted.
-  const autoDate = (slot: Placement): Box | null => {
-    const col = dateColsRef.current[slot.page]
-    return col ? dateInColumn(slot, col) : null
-  }
+  // Plain QR by default — Tanggal approve switch stays OFF unless manually enabled.
+  const autoDate = (_slot: Placement): Box | null => null
 
-  // Date box when switched on by hand: its row's TANGGAL cell, else just right of it.
-  const defaultDate = (slot: Placement): Box => {
+  // Date box when switched on by hand: separate TANGGAL column when the QR sits
+  // in Tanda Tangan, else a compact horizontal box directly below the QR
+  // (prioritizing any "/ /" row at the bottom of the cell, never spilling right).
+  const defaultDate = (slot: Placement, siblingSlots: Placement[] = slots): Box => {
+    const ratio = ratiosRef.current[slot.page] ?? 1.414
     const col = dateColsRef.current[slot.page]
-    if (col) return dateInColumn(slot, col)
-    const w = Math.min(slot.w * 1.2, 0.2)
-    return { x: Math.min(slot.x + slot.w + 0.01, 1 - w), y: slot.y, w, h: slot.h }
+    if (col && slot.x + slot.w <= col.left + 0.01) return dateInColumn(slot, col, ratio)
+
+    const slotCx = slot.x + slot.w / 2
+    const serverSuggested = suggestedDatesRef.current[`${slot.role_code}@${slot.page}`]
+    if (
+      serverSuggested &&
+      Math.abs((serverSuggested.x + serverSuggested.w / 2) - slotCx) < Math.max(slot.w, 0.08) &&
+      serverSuggested.y >= slot.y + slot.h * 0.85
+    ) {
+      return serverSuggested
+    }
+
+    const rowSiblings = siblingSlots.filter(
+      (o) => o.page === slot.page && o.role_code !== slot.role_code && Math.abs(o.y - slot.y) < Math.max(slot.h, 0.08),
+    )
+    const leftNeighbor = rowSiblings.filter((o) => o.x + o.w <= slotCx).sort((a, b) => (b.x + b.w) - (a.x + a.w))[0]
+    const rightNeighbor = rowSiblings.filter((o) => o.x >= slotCx).sort((a, b) => a.x - b.x)[0]
+    const colLeft = leftNeighbor ? (leftNeighbor.x + leftNeighbor.w + slot.x) / 2 : null
+    const colRight = rightNeighbor ? (slot.x + slot.w + rightNeighbor.x) / 2 : null
+
+    const slashHit = (slashHintsRef.current[slot.page] ?? [])
+      .filter((h) => Math.abs(h.cx - slotCx) <= Math.max(slot.w * 0.85, 0.07) && h.y > slot.y + slot.h * 0.7 && h.y - (slot.y + slot.h) < 0.14)
+      .sort((a, b) => a.y - b.y)[0]
+
+    return defaultDateBoxBelow(slot, {
+      pageRatio: ratio,
+      slashY: slashHit?.y ?? null,
+      colLeft,
+      colRight,
+    })
   }
 
   const updateSlot = (key: string, next: Partial<Slot>) => {
@@ -508,7 +581,8 @@ export function SignatureSlotEditor({ documentId, token, onClose, onSaved, saveL
     if (d.mode === 'move') {
       updateSlot(d.key, { x: Math.min(Math.max(o.x + dx, 0), 1 - o.w), y: Math.min(Math.max(o.y + dy, 0), 1 - o.h) })
     } else {
-      updateSlot(d.key, { w: Math.min(Math.max(o.w + dx, 0.02), 1 - o.x), h: Math.min(Math.max(o.h + dy, 0.015), 1 - o.y) })
+      const ratio = ratiosRef.current[o.page] ?? 1.414
+      updateSlot(d.key, resizeSquareSlot(o, dx, dy, ratio))
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
@@ -570,7 +644,31 @@ export function SignatureSlotEditor({ documentId, token, onClose, onSaved, saveL
     setBusy('detect')
     setMessage(null)
     try {
-      const { slots: detected, hasText } = await autoDetect(pdf, targets)
+      // Use server-side vector + text detection (lib/auto-slots.ts) so the editor's
+      // "Deteksi otomatis" matches upload/PDF stamping 100%, with client fallback if offline.
+      let detected: Placement[] = []
+      let hasText = false
+      const detectUrl = approverMode
+        ? `${API_BASE_PATH}/api/prosedur-isms/approval/slots?token=${encodeURIComponent(token!)}&detect=1`
+        : `${API_BASE_PATH}/api/prosedur-isms/${documentId}/slots?detect=1${isReviewPart ? '&part=review' : ''}`
+      const res = await fetch(detectUrl, { cache: 'no-store' }).catch(() => null)
+      if (res && res.ok) {
+        const data = await res.json().catch(() => ({}))
+        detected = Array.isArray(data.slots)
+          ? (data.slots as Placement[]).filter((d) => canEdit(d.role_code)).map((d) => ({ ...d, date: null }))
+          : []
+        if (data.suggestedDates && typeof data.suggestedDates === 'object') {
+          suggestedDatesRef.current = { ...suggestedDatesRef.current, ...(data.suggestedDates as Record<string, Box>) }
+        }
+        hasText = data.hasText !== false
+      } else if (res && !res.ok) {
+        const data = await res.json().catch(() => ({}))
+        throw new Error(data.message ?? 'Deteksi otomatis gagal.')
+      } else {
+        const fallback = await autoDetect(pdf, targets, ratiosRef.current)
+        detected = fallback.slots.map((d) => ({ ...d, date: null }))
+        hasText = fallback.hasText
+      }
       if (!hasText) {
         setMessage({ ok: false, text: 'PDF ini tidak memiliki lapisan teks (kemungkinan hasil scan) — tempatkan kotak QR secara manual.' })
         return
@@ -583,10 +681,9 @@ export function SignatureSlotEditor({ documentId, token, onClose, onSaved, saveL
       const seen = new Set<string>()
       const unique = detected.filter((d) => { const k = `${d.role_code}@${d.page}`; if (seen.has(k)) return false; seen.add(k); return true })
       const foundRoles = new Set(unique.map((d) => d.role_code))
-      const fresh = unique.map((d) => ({ ...d, key: newKey(d.role_code) }))
+      const fresh = unique.map((d) => ({ ...d, date: null, key: newKey(d.role_code) }))
       manualDate.current.clear()
-      // Detection only adds a date where the page has a TANGGAL column.
-      setSlots((current) => [...current.filter((s) => !foundRoles.has(s.role_code)), ...fresh.map((f) => ({ ...f, date: f.date ?? null }))])
+      setSlots((current) => [...current.filter((s) => !foundRoles.has(s.role_code)), ...fresh])
       goToPage(fresh[0].page)
       setSelected(null)
       setDirty(true)
@@ -616,17 +713,17 @@ export function SignatureSlotEditor({ documentId, token, onClose, onSaved, saveL
     try {
       const payload = slots
         .filter((s) => canEdit(s.role_code))
-        .map(({ role_code, page, x, y, w, h, date, noQr }) => ({ role_code, page, x, y, w, h, date: date ?? null, noQr: noQr === true && !!date }))
+        .map(({ role_code, page, x, y, w, h, date, noQr }) => ({ role_code, page, x, y, w, h, showDate: !!date, date: date ?? null, noQr: noQr === true && !!date }))
       const res = approverMode
         ? await fetch(`${API_BASE_PATH}/api/prosedur-isms/approval/slots`, {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ token, slots: payload }),
         })
-        : await fetch(`${API_BASE_PATH}/api/prosedur-isms/${documentId}/slots`, {
+        : await fetch(`${API_BASE_PATH}/api/prosedur-isms/${documentId}/slots${isReviewPart ? '?part=review' : ''}`, {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ slots: payload }),
+          body: JSON.stringify({ slots: payload, ...(isReviewPart ? { part: 'review' } : {}) }),
         })
       const data = await res.json().catch(() => ({}))
       if (!res.ok) throw new Error(data.message ?? 'Gagal menyimpan.')
@@ -654,9 +751,9 @@ export function SignatureSlotEditor({ documentId, token, onClose, onSaved, saveL
         <div className="flex items-start justify-between gap-4 border-b border-border px-5 py-4">
           <div className="min-w-0">
             <p className="flex items-center gap-1.5 font-mono-label text-[10px] text-muted-foreground">
-              <Crosshair className="size-3.5" /> {approverMode ? 'Tempatkan tanda tangan QR Anda' : 'Atur posisi QR tanda tangan'}
+              <Crosshair className="size-3.5" /> {approverMode ? 'Tempatkan tanda tangan QR Anda' : isReviewPart ? 'Atur posisi QR tanda tangan · Form Review' : 'Atur posisi QR tanda tangan'}
             </p>
-            <h2 className="mt-1 truncate text-lg font-semibold text-foreground">{doc ? `${doc.control_no} — ${doc.title}` : 'Memuat…'}</h2>
+            <h2 className="mt-1 truncate text-lg font-semibold text-foreground">{doc ? `${doc.control_no}: ${doc.title}` : 'Memuat…'}</h2>
           </div>
           <button type="button" onClick={onClose} aria-label="Tutup" className="grid size-9 flex-none place-items-center rounded-full text-muted-foreground hover:bg-secondary"><X className="size-5" /></button>
         </div>
@@ -765,7 +862,7 @@ export function SignatureSlotEditor({ documentId, token, onClose, onSaved, saveL
                             </button>
                           )}
                         </span>
-                        <span className="pointer-events-none font-mono text-[10px] font-semibold" style={{ color }}>{sampleDate}</span>
+                        <span className="pointer-events-none max-w-full truncate px-1 font-mono text-[9.5px] font-semibold leading-none" style={{ color }}>{sampleDate}</span>
                         {editable && (
                           <span
                             onPointerDown={(e) => onPointerDown(e, s.key, 'resize', 'date')}
@@ -855,8 +952,8 @@ export function SignatureSlotEditor({ documentId, token, onClose, onSaved, saveL
               </button>
             )}
             <p className="text-xs leading-5 text-muted-foreground">
-              Geser kotak <strong>QR</strong> ke kolom tanda tangan, tarik sudutnya untuk ukuran. Kotak <strong>TGL</strong> (putus-putus) tempat tanggal approve dicetak — geser ke mana saja, atau hapus dengan ikon <Trash2 className="inline size-3" /> bila tidak perlu.
-              {' '}Perlu tanda tangan di lebih dari satu tempat? Klik kotak, tekan <kbd className="rounded border border-border px-1 font-mono text-[10px]">Ctrl</kbd>+<kbd className="rounded border border-border px-1 font-mono text-[10px]">C</kbd>, gulir ke halaman tujuan, lalu <kbd className="rounded border border-border px-1 font-mono text-[10px]">Ctrl</kbd>+<kbd className="rounded border border-border px-1 font-mono text-[10px]">V</kbd> — atau pakai tombol salin.
+              Geser kotak <strong>QR</strong> ke kolom tanda tangan, tarik sudutnya untuk ukuran. Kotak <strong>TGL</strong> (putus-putus) tempat tanggal approve dicetak. Geser ke mana saja, atau hapus dengan ikon <Trash2 className="inline size-3" /> bila tidak perlu.
+              {' '}Perlu tanda tangan di lebih dari satu tempat? Klik kotak, tekan <kbd className="rounded border border-border px-1 font-mono text-[10px]">Ctrl</kbd>+<kbd className="rounded border border-border px-1 font-mono text-[10px]">C</kbd>, gulir ke halaman tujuan, lalu <kbd className="rounded border border-border px-1 font-mono text-[10px]">Ctrl</kbd>+<kbd className="rounded border border-border px-1 font-mono text-[10px]">V</kbd>, atau pakai tombol salin.
             </p>
 
             {message && <p className={`rounded-xl border px-3 py-2.5 text-xs leading-5 ${message.ok ? 'border-emerald-600/25 bg-emerald-600/10 text-emerald-800' : 'border-amber-500/40 bg-amber-50 text-amber-900'}`}>{message.text}</p>}
@@ -938,7 +1035,7 @@ export function SignatureSlotEditor({ documentId, token, onClose, onSaved, saveL
 
             {otherRoles.length > 0 && (
               <div className="rounded-xl border border-dashed border-border px-3 py-2.5">
-                <p className="font-mono-label text-[10px] text-muted-foreground">{approverMode ? 'Approver lain (lihat saja)' : 'Menunggu persetujuan — belum bisa diatur'}</p>
+                <p className="font-mono-label text-[10px] text-muted-foreground">{approverMode ? 'Approver lain (lihat saja)' : 'Posisi lain (tidak dapat diedit)'}</p>
                 <ul className="mt-1.5 flex flex-col gap-1">
                   {otherRoles.map((role) => (
                     <li key={role.code} className="flex items-center gap-2 text-xs text-muted-foreground">
@@ -966,7 +1063,7 @@ export function SignatureSlotEditor({ documentId, token, onClose, onSaved, saveL
               {!approverMode && (
                 <>
                   <a
-                    href={`${API_BASE_PATH}/api/prosedur-isms/${documentId}/pdf?preview=1`}
+                    href={`${API_BASE_PATH}/api/prosedur-isms/${documentId}/pdf?preview=1${isReviewPart ? '&part=review' : ''}`}
                     target="_blank"
                     rel="noopener noreferrer"
                     aria-disabled={dirty}
