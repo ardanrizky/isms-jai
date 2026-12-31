@@ -27,7 +27,7 @@ export function useGuestHistory() {
 
   useEffect(() => {
     const ctrl = new AbortController()
-    fetch(`${API_BASE_PATH}/api/vendor-registrations/history?q=`, { credentials: 'include', signal: ctrl.signal })
+    fetch(`${API_BASE_PATH}/api/vendor-registrations/history?q=`, { cache: 'no-store', credentials: 'include', signal: ctrl.signal })
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
         if (Array.isArray(data?.companies)) setCompanies(data.companies)
@@ -44,6 +44,7 @@ export function useGuestHistory() {
       return Promise.resolve()
     }
     return fetch(`${API_BASE_PATH}/api/vendor-registrations/history?q=${encodeURIComponent(term)}`, {
+      cache: 'no-store',
       credentials: 'include',
       signal,
     })
@@ -62,6 +63,7 @@ export function useGuestHistory() {
     const term = q.trim()
     if (term.length < 2) return Promise.resolve()
     return fetch(`${API_BASE_PATH}/api/vendor-registrations/history?companiesQ=${encodeURIComponent(term)}`, {
+      cache: 'no-store',
       credentials: 'include',
       signal,
     })
@@ -81,6 +83,7 @@ export function useGuestHistory() {
       return Promise.resolve()
     }
     return fetch(`${API_BASE_PATH}/api/vendor-registrations/history?q=${encodeURIComponent(term)}`, {
+      cache: 'no-store',
       credentials: 'include',
       signal,
     })
@@ -96,6 +99,7 @@ export function useGuestHistory() {
       return Promise.resolve()
     }
     return fetch(`${API_BASE_PATH}/api/vendor-registrations/history?company=${encodeURIComponent(term)}`, {
+      cache: 'no-store',
       credentials: 'include',
       signal,
     })

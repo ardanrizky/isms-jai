@@ -238,7 +238,6 @@ export function CompanyHistoryAlert({
   onUseOld: () => void
   onDismiss: () => void
 }) {
-  const names = company.companions.map((c) => c.name).join(', ')
   const lastGuest = company.lastGuest?.full_name ?? company.mainGuest?.full_name
   return (
     <div role="alert" className="space-y-2 rounded-xl border border-primary/30 bg-primary/5 p-3">
@@ -247,39 +246,23 @@ export function CompanyHistoryAlert({
       </p>
       <p className="text-[11px] text-muted-foreground">
         Pernah datang {company.visits}x.
-        {company.hasCompanions
-          ? ` Rombongan terakhir: ${names}.`
-          : lastGuest
-            ? ` Tamu terakhir: ${lastGuest}.`
-            : ''}
+        {lastGuest ? ` Tamu utama terakhir: ${lastGuest}.` : ''}
       </p>
       <div className="flex gap-2">
-        {company.hasCompanions ? (
-          <>
-            <button
-              type="button"
-              onClick={onUseOld}
-              className="flex-1 rounded-lg bg-primary px-2.5 py-1.5 text-[11px] font-semibold text-primary-foreground transition hover:bg-primary/90"
-            >
-              Pakai Rombongan Lama
-            </button>
-            <button
-              type="button"
-              onClick={onDismiss}
-              className="flex-1 rounded-lg border border-border bg-card px-2.5 py-1.5 text-[11px] font-semibold text-foreground transition hover:bg-secondary"
-            >
-              Input Baru
-            </button>
-          </>
-        ) : (
-          <button
-            type="button"
-            onClick={onDismiss}
-            className="flex-1 rounded-lg border border-border bg-card px-2.5 py-1.5 text-[11px] font-semibold text-foreground transition hover:bg-secondary"
-          >
-            Oke
-          </button>
-        )}
+        <button
+          type="button"
+          onClick={onUseOld}
+          className="flex-1 rounded-lg bg-primary px-2.5 py-1.5 text-[11px] font-semibold text-primary-foreground transition hover:bg-primary/90"
+        >
+          {company.hasCompanions ? 'Gunakan Rombongan Lama' : 'Gunakan Tamu Sebelumnya'}
+        </button>
+        <button
+          type="button"
+          onClick={onDismiss}
+          className="flex-1 rounded-lg border border-border bg-card px-2.5 py-1.5 text-[11px] font-semibold text-foreground transition hover:bg-secondary"
+        >
+          Input Baru
+        </button>
       </div>
     </div>
   )

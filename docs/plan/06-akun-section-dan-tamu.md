@@ -66,6 +66,7 @@ Setiap section/departemen (contoh `PGA/IR`, `PGA/QSA`, `PGA/HR`, dst.) punya aku
 - Security tetap melihat semua tamu, detail tamu menampilkan asal departemen/section dan tipe tamu.
 - Kelola Admin mendukung pembuatan akun role Section (wajib pilih departemen + section).
 - Dokumen section (task 07) dan QR/barcode tamu belum dikerjakan.
+- Autocomplete tamu kiosk Security (2026-12-31): migrasi `0055_guest_directory.sql` menambah direktori `guest_companies` + `guest_people`, diisi awal dari kunjungan yang ada dan dijaga trigger INSERT/UPDATE pada `vendor_registrations`/`registration_ids`. DELETE pendaftaran tidak menghapus direktori, jadi saran perusahaan, tamu utama, dan rombongan tetap muncul walau data kunjungan dihapus lalu diinput ulang. API `/api/vendor-registrations/history` membaca gabungan data kunjungan aktif + direktori; batas hasil dinaikkan (company 500, tamu 100). Catatan: data yang sudah terhapus sebelum migrasi 0055 tidak bisa dipulihkan.
 
 ## Checkpoint
 

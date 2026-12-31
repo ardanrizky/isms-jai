@@ -10,6 +10,7 @@ import { useEscapeClose } from '@/hooks/useEscapeClose'
 import { useGuestHistory } from '@/components/kiosk/use-guest-history'
 import { ActiveCardsWidget } from '@/components/kiosk/ActiveCardsWidget'
 import { ScanCardBox, type ExternalScanEvent } from '@/components/kiosk/ScanCardBox'
+import { CopyCodeButton } from '@/components/kiosk/CopyCodeButton'
 import { ReturnCardDialog } from '@/components/kiosk/ReturnCardDialog'
 import { ManualCloseDialog } from '@/components/kiosk/ManualCloseDialog'
 import { lobbyCardProblem, lobbyCardRangeText, type LobbyCardKind } from '@/lib/card-ranges'
@@ -25,7 +26,7 @@ import { downloadExcel } from '@/lib/excel-export'
 import { MONTH_LABELS } from '@/lib/period-filter'
 import { CARD_BARCODE_FIELD, SECURITY_CARD_LABEL, formatDateTime, formatTimeParts, holdsSecurityCard, isRepeatScan, markScanned, inputClass, labelClass, useKioskAutoRefresh, usePermitCards, type Registration } from '@/components/kiosk/kiosk-shared'
 import { buildRegistrationScanEntry, resolveCardInfo, SECURITY_REGISTRATION_CONTEXTS, type ScanHistoryEntry, type SecurityRegistrationContext } from '@/lib/kiosk-scan-history'
-import { buildEditablePicOptions, OTHERS_OPTION_VALUE, resolveDropdownOrOtherState, resolveFinalDropdownValue, resolveMasterOnlySelection, type KioskGuestOption } from '@/lib/kiosk-guest-options'
+import { buildEditablePicOptions, OTHERS_OPTION_VALUE, resolveDropdownOrOtherState, resolveFinalDropdownValue, type KioskGuestOption } from '@/lib/kiosk-guest-options'
 import { KioskSelect } from '@/components/kiosk/KioskSelect'
 
 // A card the Lobby takes back: the two it swaps into (Visitor, Vendor) and, on
@@ -225,12 +226,6 @@ function QuickCardModal({ cardType, station, initialBarcode = '', picOptions = [
     return () => { clearTimeout(timer); ctrl.abort() }
   }, [companyRemark, lookupCompany, searchCompanies, setCompanyInfo])
 
-  useEffect(() => {
-    if (!companyInfo?.picJai || companyInfo.picJai === '-' || isAffiliate || picJai) return
-    const matched = resolveMasterOnlySelection(companyInfo.picJai, picOptions)
-    if (matched) setPicJai(matched)
-  }, [companyInfo, isAffiliate, picJai, picOptions])
-
   // Sinkronkan NIK saat nama persis cocok dengan histori, termasuk setelah
   // pencarian debounce selesai (mis. nama diganti dari tamu lain).
   useEffect(() => {
@@ -292,10 +287,6 @@ function QuickCardModal({ cardType, station, initialBarcode = '', picOptions = [
       if (!isAffiliate) {
         setMainIdType(detectIdType(match.id_card))
         setMainIdNo(extractIdNumber(match.id_card))
-      }
-      if (!picJai && !isAffiliate && match.pic_jai && match.pic_jai !== '-') {
-        const matched = resolveMasterOnlySelection(match.pic_jai, picOptions)
-        if (matched) setPicJai(matched)
       }
       if (!companyRemark) setCompanyRemark(match.company_remark)
     }
@@ -368,15 +359,27 @@ function QuickCardModal({ cardType, station, initialBarcode = '', picOptions = [
   }
 
   function applyCompanyCompanions() {
-    if (!companyInfo?.hasCompanions) return
-    const hasExisting = companions.some((c) => c.name.trim() || c.idNo.trim())
-    if (hasExisting && !window.confirm('Ganti isi rombongan saat ini dengan rombongan dari histori?')) return
-    if (!fullName.trim() && companyInfo.mainGuest) setFullName(companyInfo.mainGuest.full_name)
-    if (!isAffiliate && !mainIdNo.trim() && companyInfo.mainGuest?.id_card && companyInfo.mainGuest.id_card !== '-') {
-      setMainIdType(detectIdType(companyInfo.mainGuest.id_card))
-      setMainIdNo(extractIdNumber(companyInfo.mainGuest.id_card))
+    if (!companyInfo) return
+    if (companyInfo.hasCompanions) {
+      const hasExisting = companions.some((c) => c.name.trim() || c.idNo.trim())
+      if (hasExisting && !window.confirm('Ganti isi rombongan saat ini dengan rombongan dari histori?')) return
+      if (!fullName.trim() && companyInfo.mainGuest) setFullName(companyInfo.mainGuest.full_name)
+      if (!isAffiliate && !mainIdNo.trim() && companyInfo.mainGuest?.id_card && companyInfo.mainGuest.id_card !== '-') {
+        setMainIdType(detectIdType(companyInfo.mainGuest.id_card))
+        setMainIdNo(extractIdNumber(companyInfo.mainGuest.id_card))
+      }
+      setCompanions(historyToCompanionInputs(companyInfo.companions))
+    } else {
+      const guest = companyInfo.lastGuest ?? companyInfo.mainGuest
+      if (guest) {
+        setFullName(guest.full_name)
+        const raw = guest.id_card?.trim()
+        if (!isAffiliate && raw && raw !== '-') {
+          setMainIdType(detectIdType(raw))
+          setMainIdNo(extractIdNumber(raw))
+        }
+      }
     }
-    setCompanions(historyToCompanionInputs(companyInfo.companions))
     dismissedCompanyRef.current = companyInfo.name.toLowerCase()
     setCompanyInfo(null)
   }
@@ -1443,7 +1446,7 @@ function DetailPanel({ registration, picOptions = [], purposeOptions = [], isAct
             </div>
 
             {/* Kolom Kanan — Daftar Tamu & Rombongan */}
-            <div className="flex flex-col space-y-3 rounded-xl border border-border/80 bg-card p-4 lg:col-span-7">
+            <div className="flex min-w-0 flex-col space-y-3 rounded-xl border border-border/80 bg-card p-4 lg:col-span-7">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <span className="block text-xs font-bold text-foreground">Daftar Tamu &amp; Rombongan</span>
@@ -1479,34 +1482,41 @@ function DetailPanel({ registration, picOptions = [], purposeOptions = [], isAct
                       Tidak ada tamu/rombongan yang cocok dengan &quot;{memberQuery}&quot;.
                     </p>
                   ) : (
-                    <div className="max-h-72 overflow-y-auto overscroll-contain rounded-xl border border-border/80 bg-card shadow-2xs">
-                      <table className="w-full text-left text-xs">
-                        <thead className="sticky top-0 z-10 bg-secondary/95 text-[10px] font-bold uppercase tracking-wider text-muted-foreground backdrop-blur-xs">
+                    <div className="max-h-72 min-w-0 overflow-y-auto overscroll-contain rounded-xl border border-border/80 bg-card shadow-2xs">
+                      <table className="w-full table-fixed text-left text-xs">
+                        <colgroup>
+                          <col className="w-[8%]" />
+                          <col className="w-[31%]" />
+                          <col className="w-[27%]" />
+                          <col className="w-[34%]" />
+                        </colgroup>
+                        <thead className="sticky top-0 z-10 border-b border-border bg-secondary/95 text-[10px] font-bold uppercase tracking-wide text-muted-foreground backdrop-blur-xs">
                           <tr>
-                            <th className="w-12 px-3 py-2.5">No</th>
-                            <th className="px-3 py-2.5">Nama Lengkap</th>
+                            <th className="px-3 py-2.5 text-center">No</th>
+                            <th className="px-3 py-2.5">Nama</th>
                             <th className="px-3 py-2.5">No. Identitas</th>
-                            <th className="px-3 py-2.5">No. Kartu ID</th>
+                            <th className="px-3 py-2.5">Kartu ID</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-border/70">
                           {filteredMembers.map((member) => (
                             <tr key={member.index} className={member.index === 1 ? 'bg-primary/5' : ''}>
-                              <td className="px-3 py-2.5 font-mono font-bold text-foreground">
+                              <td className="align-middle px-3 py-2.5 text-center font-mono text-[11px] text-muted-foreground">
                                 #{member.index}
                               </td>
-                              <td className="px-3 py-2.5">
-                                <span className="block font-semibold text-foreground">{member.name}</span>
-                                <span className="text-[10px] text-muted-foreground">{member.roleLabel}</span>
+                              <td className="align-middle px-3 py-2.5">
+                                <span className="block break-words text-[11px] font-semibold leading-snug text-foreground">{member.name}</span>
+                                <span className="mt-0.5 block text-[10px] leading-tight text-muted-foreground">{member.roleLabel}</span>
                               </td>
-                              <td className="px-3 py-2.5 font-mono text-[11px] text-muted-foreground break-all">
+                              <td className="align-middle break-all px-3 py-2.5 font-mono text-[10.5px] leading-snug text-muted-foreground">
                                 {member.idNo}
                               </td>
-                              <td className="whitespace-nowrap px-3 py-2.5">
+                              <td className="align-middle px-3 py-2.5">
                                 {member.cardBarcode ? (
-                                  <span className="inline-flex items-center gap-1 rounded border border-primary/20 bg-primary/10 px-2 py-0.5 font-mono text-[11px] font-bold text-primary">
-                                    <ScanLine className="size-3" />
-                                    {member.cardBarcode}
+                                  <span className="inline-flex max-w-full items-center gap-1 rounded border border-primary/20 bg-primary/10 px-1.5 py-0.5 text-primary">
+                                    <ScanLine className="size-3 flex-shrink-0" />
+                                    <span className="min-w-0 truncate font-mono text-[10.5px] font-bold" title={member.cardBarcode}>{member.cardBarcode}</span>
+                                    <CopyCodeButton code={member.cardBarcode} label={`Salin kode kartu ${member.name}`} className="px-0.5" />
                                   </span>
                                 ) : (
                                   <span className="text-muted-foreground">-</span>
@@ -1883,7 +1893,7 @@ export function LobbyView({ station = 'lobby' }: { station?: 'lobby' | 'security
         </div>
       </header>
 
-      <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6">
+      <main className="mx-auto max-w-[1600px] px-4 py-6 sm:px-6">
         {/* Registering a guest is what the Lobby does all day: the buttons first.
             One column on a phone, one row from tablet width up. */}
         <div className="mb-2 grid grid-cols-2 gap-2 sm:grid-cols-4" role="group" aria-label="Pendaftaran tamu">
@@ -2019,8 +2029,8 @@ export function LobbyView({ station = 'lobby' }: { station?: 'lobby' | 'security
         )}
 
         <div className="overflow-hidden rounded-xl border border-border bg-card shadow-sm">
-          {/* Phone: one card per guest, everything visible without sliding sideways. */}
-          <div className="md:hidden">
+          {/* Phone/tablet: one card per guest, everything visible without sliding sideways. */}
+          <div className="lg:hidden">
             {loading && <div className="px-5 py-14 text-center"><div className="mx-auto mb-3 size-8 animate-spin rounded-full border-2 border-border border-b-ring" /><p className="text-sm text-muted-foreground">Memuat...</p></div>}
             {emptyMessage && <p className="px-5 py-14 text-center text-sm text-muted-foreground">{emptyMessage}</p>}
             {!loading && pageItems.length > 0 && (
@@ -2041,9 +2051,10 @@ export function LobbyView({ station = 'lobby' }: { station?: 'lobby' | 'security
                               <div className="flex items-center gap-1.5 flex-wrap min-w-0">
                                 <p className="min-w-0 break-words font-semibold text-foreground">{r.full_name}</p>
                                 {r.current_card_type && r[CARD_BARCODE_FIELD[r.current_card_type]] && (
-                                  <span className="inline-flex items-center gap-1 rounded bg-primary/10 border border-primary/20 px-1.5 py-0.5 font-mono text-[10px] font-bold text-primary">
-                                    <ScanLine className="size-2.5" />
-                                    {r[CARD_BARCODE_FIELD[r.current_card_type]]}
+                                  <span className="inline-flex max-w-full flex-wrap items-center gap-1 rounded bg-primary/10 border border-primary/20 px-1.5 py-0.5 font-mono text-[10px] font-bold text-primary">
+                                    <ScanLine className="size-2.5 flex-shrink-0" />
+                                    <span className="break-all">{r[CARD_BARCODE_FIELD[r.current_card_type]]}</span>
+                                    <CopyCodeButton code={String(r[CARD_BARCODE_FIELD[r.current_card_type]])} label={`Salin kode kartu ${r.full_name}`} className="px-0.5" />
                                   </span>
                                 )}
                               </div>
@@ -2139,15 +2150,27 @@ export function LobbyView({ station = 'lobby' }: { station?: 'lobby' | 'security
               </>
             )}
           </div>
-          <div className="hidden overflow-x-auto md:block">
-            <table className="w-full min-w-[960px] text-sm">
+          <div className="hidden lg:block">
+            <table className="w-full table-fixed text-xs">
+              <colgroup>
+                <col className="w-[4%]" />
+                <col className="w-[10%]" />
+                <col className="w-[21%]" />
+                <col className="w-[10%]" />
+                <col className="w-[13%]" />
+                <col className="w-[8%]" />
+                <col className="w-[8%]" />
+                <col className="w-[8%]" />
+                <col className="w-[8%]" />
+                <col className="w-[10%]" />
+              </colgroup>
               <thead className="bg-secondary/55">
                 <tr>
-                  <th className="w-10 px-4 py-3">
+                  <th className="px-2.5 py-2.5 text-center">
                     <input type="checkbox" checked={allVisibleSelected} onChange={toggleSelectAll} onClick={(e) => e.stopPropagation()} aria-label="Pilih semua" className="size-4 rounded border-border" />
                   </th>
-                  {['Tanggal/Jam', 'Nama Lengkap', 'PIC JAI', 'Keterangan', 'Asal', 'Jam Masuk', 'Jam Keluar', 'Status', 'Aksi'].map((head) => (
-                    <th key={head} className="whitespace-nowrap px-4 py-3 text-left text-[10px] font-bold uppercase tracking-[0.12em] text-muted-foreground">{head}</th>
+                  {['Tanggal/Jam', 'Nama Lengkap', 'PIC JAI', 'Keterangan', 'Asal', 'Masuk', 'Keluar', 'Status', 'Aksi'].map((head) => (
+                    <th key={head} className="whitespace-nowrap px-2.5 py-2.5 text-left text-[10px] font-bold uppercase leading-tight tracking-wide text-muted-foreground">{head}</th>
                   ))}
                 </tr>
               </thead>
@@ -2168,67 +2191,74 @@ export function LobbyView({ station = 'lobby' }: { station?: 'lobby' | 'security
                         aria-expanded={isRowOpen}
                         className={`cursor-pointer transition-colors hover:bg-secondary/40 ${isRowOpen ? 'bg-primary/5' : index % 2 ? 'bg-secondary/20' : ''}`}
                       >
-                      <td className="px-4 py-3" onClick={(e) => e.stopPropagation()}>
+                      <td className="align-middle px-2.5 py-2 text-center" onClick={(e) => e.stopPropagation()}>
                         <input type="checkbox" checked={selectedIds.has(r.id)} onChange={() => toggleSelect(r.id)} aria-label={`Pilih ${r.full_name}`} className="size-4 rounded border-border" />
                       </td>
-                      <td className="whitespace-nowrap px-4 py-3">
-                        <span className="block text-xs font-medium tabular-nums text-foreground">{formatTimeParts(r.registered_at)?.time}</span>
-                        <span className="block text-[10px] text-muted-foreground">{formatTimeParts(r.registered_at)?.date}</span>
+                      <td className="align-middle px-2.5 py-2">
+                        <span className="block text-[11px] font-semibold leading-tight tabular-nums text-foreground">{formatTimeParts(r.registered_at)?.time}</span>
+                        <span className="mt-0.5 block text-[10px] leading-tight text-muted-foreground">{formatTimeParts(r.registered_at)?.date}</span>
                         {r.visit_date && (
-                          <span className="mt-1 block rounded border border-[#f0d58a] bg-[#fff8e6] px-1 py-0.5 text-[10px] font-semibold text-[#8a6100]">
+                          <span className="mt-1 block break-words rounded border border-[#f0d58a] bg-[#fff8e6] px-1 py-0.5 text-[9px] font-semibold leading-tight text-[#8a6100]">
                             Jadwal {formatVisitDate(r.visit_date)}
                           </span>
                         )}
                       </td>
-                      <td className="min-w-[160px] px-4 py-3 font-medium text-foreground">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <span>{r.full_name}</span>
-                          {r.current_card_type && r[CARD_BARCODE_FIELD[r.current_card_type]] && (
-                            <span className="inline-flex items-center gap-1 rounded bg-primary/10 border border-primary/20 px-1.5 py-0.5 font-mono text-[10px] font-bold text-primary">
-                              <ScanLine className="size-2.5" />
-                              {r[CARD_BARCODE_FIELD[r.current_card_type]]}
-                            </span>
-                          )}
-                        </div>
+                      <td className="align-middle px-2.5 py-2">
+                        <span className="block break-words text-[11px] font-semibold leading-snug text-foreground">{r.full_name}</span>
+                        {r.current_card_type && r[CARD_BARCODE_FIELD[r.current_card_type]] && (
+                          <span className="mt-1 inline-flex max-w-full items-center gap-1 rounded bg-primary/10 border border-primary/20 px-1.5 py-0.5 font-mono text-[10px] font-bold text-primary">
+                            <ScanLine className="size-2.5 flex-shrink-0" />
+                            <span className="min-w-0 truncate" title={String(r[CARD_BARCODE_FIELD[r.current_card_type]])}>{r[CARD_BARCODE_FIELD[r.current_card_type]]}</span>
+                            <CopyCodeButton code={String(r[CARD_BARCODE_FIELD[r.current_card_type]])} label={`Salin kode kartu ${r.full_name}`} className="px-0.5" />
+                          </span>
+                        )}
                         <CompanionSummaryRow count={r.companions?.length ?? 0} isOpen={isRowOpen} onToggle={() => toggleRow(r)} />
                       </td>
-                      <td className="px-4 py-3 text-xs text-muted-foreground">{r.pic_jai}</td>
-                      <td className="px-4 py-3 text-xs text-muted-foreground">{r.company_remark}</td>
-                      <td className="whitespace-nowrap px-4 py-3 text-xs text-muted-foreground">Security</td>
-                      <td className="whitespace-nowrap px-4 py-3" data-testid="jam-masuk">
+                      <td className="align-middle px-2.5 py-2">
+                        <span className="break-words text-[11px] leading-snug text-muted-foreground">{r.pic_jai || '-'}</span>
+                      </td>
+                      <td className="align-middle px-2.5 py-2">
+                        <span className="break-words text-[11px] leading-snug text-muted-foreground">{r.company_remark || '-'}</span>
+                      </td>
+                      <td className="align-middle px-2.5 py-2">
+                        <span className="break-words text-[11px] leading-snug text-muted-foreground">
+                          {r.department_id ? `${r.department_name ?? ''}${r.section_name ? ` / ${r.section_name}` : ''}` : 'Security'}
+                        </span>
+                      </td>
+                      <td className="align-middle px-2.5 py-2" data-testid="jam-masuk">
                         {(() => {
                           const at = formatTimeParts(r.entry_at)
                           return at
-                            ? <><span className="block text-sm font-semibold tabular-nums text-foreground">{at.time}</span><span className="block text-[10px] text-muted-foreground">{at.date}</span></>
-                            : <span className="text-xs text-muted-foreground">—</span>
+                            ? <><span className="block text-[11px] font-semibold leading-tight tabular-nums text-foreground">{at.time}</span><span className="mt-0.5 block text-[10px] leading-tight text-muted-foreground">{at.date}</span></>
+                            : <span className="text-[11px] text-muted-foreground">—</span>
                         })()}
                       </td>
-                      <td className="whitespace-nowrap px-4 py-3" data-testid="jam-keluar">
+                      <td className="align-middle px-2.5 py-2" data-testid="jam-keluar">
                         {(() => {
                           const at = formatTimeParts(r.exit_at)
                           return at
-                            ? <><span className="block text-sm font-semibold tabular-nums text-foreground">{at.time}</span><span className="block text-[10px] text-muted-foreground">{at.date}</span></>
-                            : <span className="text-xs text-muted-foreground">—</span>
+                            ? <><span className="block text-[11px] font-semibold leading-tight tabular-nums text-foreground">{at.time}</span><span className="mt-0.5 block text-[10px] leading-tight text-muted-foreground">{at.date}</span></>
+                            : <span className="text-[11px] text-muted-foreground">—</span>
                         })()}
                       </td>
-                      <td className="whitespace-nowrap px-4 py-3">
-                        <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[10px] font-bold ${STAGE_BADGE[status.key]}`}>{status.label}</span>
+                      <td className="align-middle px-2.5 py-2">
+                        <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-bold leading-tight ${STAGE_BADGE[status.key]}`}>{status.label}</span>
                         <IdStatusBadge r={r} />
                         {r.current_card_type && (
-                          <span className="mt-1 block font-mono text-[10px] font-semibold tracking-wide text-muted-foreground">
+                          <span className="mt-1 block truncate font-mono text-[10px] font-semibold tracking-wide text-muted-foreground" title={String(r[CARD_BARCODE_FIELD[r.current_card_type]] ?? '')}>
                             {r[CARD_BARCODE_FIELD[r.current_card_type]] ?? '—'}
                           </span>
                         )}
                       </td>
-                      <td className="px-4 py-3" onClick={(e) => e.stopPropagation()}>
-                        <div className="flex items-center gap-1.5">
+                      <td className="align-middle px-2.5 py-2" onClick={(e) => e.stopPropagation()}>
+                        <div className="flex flex-wrap items-center gap-1">
                           {r.stage === 'pending_approval' && (
                             <button
                               type="button"
                               onClick={() => setSelected(r)}
-                              className="inline-flex items-center gap-1 rounded-md border border-border px-2 py-1 text-[11px] font-semibold text-foreground transition hover:bg-secondary"
+                              className="inline-flex items-center justify-center gap-1 whitespace-nowrap rounded-md border border-border px-1.5 py-1 text-[10px] font-semibold leading-tight text-foreground transition hover:bg-secondary"
                             >
-                              <ScanLine className="size-3" />Approve
+                              <ScanLine className="size-3 flex-shrink-0" />Approve
                             </button>
                           )}
                           {canCheckId && r.stage !== 'closed' && !r.id_verified_at && (
@@ -2236,9 +2266,9 @@ export function LobbyView({ station = 'lobby' }: { station?: 'lobby' | 'security
                               type="button"
                               disabled={idBusy === r.id}
                               onClick={() => idAction(r, 'verifyId')}
-                              className="inline-flex items-center gap-1 rounded-md border border-border px-2 py-1 text-[11px] font-semibold text-foreground transition hover:bg-secondary disabled:opacity-50"
+                              className="inline-flex items-center justify-center gap-1 whitespace-nowrap rounded-md border border-border px-1.5 py-1 text-[10px] font-semibold leading-tight text-foreground transition hover:bg-secondary disabled:opacity-50"
                             >
-                              <Check className="size-3" />Verifikasi KTP
+                              <Check className="size-3 flex-shrink-0" />Verifikasi KTP
                             </button>
                           )}
                           {canCheckId && r.id_verified_at && !r.id_returned_at && (
@@ -2246,9 +2276,9 @@ export function LobbyView({ station = 'lobby' }: { station?: 'lobby' | 'security
                               type="button"
                               disabled={idBusy === r.id}
                               onClick={() => idAction(r, 'returnId')}
-                              className="inline-flex items-center gap-1 rounded-md border border-border px-2 py-1 text-[11px] font-semibold text-foreground transition hover:bg-secondary disabled:opacity-50"
+                              className="inline-flex items-center justify-center gap-1 whitespace-nowrap rounded-md border border-border px-1.5 py-1 text-[10px] font-semibold leading-tight text-foreground transition hover:bg-secondary disabled:opacity-50"
                             >
-                              <Undo2 className="size-3" />KTP Dikembalikan
+                              <Undo2 className="size-3 flex-shrink-0" />KTP Kembali
                             </button>
                           )}
                           <button
@@ -2256,9 +2286,9 @@ export function LobbyView({ station = 'lobby' }: { station?: 'lobby' | 'security
                             onClick={() => setPendingDelete(r)}
                             aria-label={`Hapus pendaftaran ${r.full_name}`}
                             title="Hapus pendaftaran"
-                            className="grid size-8 place-items-center rounded-md text-muted-foreground transition hover:bg-destructive/10 hover:text-destructive"
+                            className="inline-flex items-center justify-center gap-1 whitespace-nowrap rounded-md px-1.5 py-1 text-[10px] font-semibold leading-tight text-muted-foreground transition hover:bg-destructive/10 hover:text-destructive"
                           >
-                            <Trash2 className="size-4" />
+                            <Trash2 className="size-3 flex-shrink-0" />Hapus
                           </button>
                         </div>
                       </td>

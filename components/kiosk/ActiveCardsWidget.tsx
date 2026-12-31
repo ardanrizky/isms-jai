@@ -3,6 +3,7 @@
 
 import type { CSSProperties } from 'react'
 import { ScanLine } from 'lucide-react'
+import { CopyCodeButton } from '@/components/kiosk/CopyCodeButton'
 
 export type CardType = 'visitor' | 'vendor' | 'supplier' | 'affiliate' | 'special_area' | 'photography'
 
@@ -105,10 +106,11 @@ export function ActiveCardsWidget({
                       <span className="truncate font-semibold text-foreground">{p.name}</span>
                       <span className="flex-shrink-0 text-[10px] text-muted-foreground">{formatShortDate(p.from)}</span>
                     </div>
-                    <div className="mt-1 flex items-center gap-1.5">
-                      <span className="inline-flex items-center gap-1 font-mono text-[10px] font-bold px-1.5 py-0.2 rounded bg-primary/10 text-primary border border-primary/20">
-                        <ScanLine className="size-2.5" />
-                        {p.code}
+                    <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                      <span className="inline-flex max-w-full flex-wrap items-center gap-1 font-mono text-[10px] font-bold px-1.5 py-0.2 rounded bg-primary/10 text-primary border border-primary/20">
+                        <ScanLine className="size-2.5 flex-shrink-0" />
+                        <span className="break-all">{p.code}</span>
+                        <CopyCodeButton code={p.code} label={`Salin kode kartu ${p.name}`} className="px-0.5" />
                       </span>
                       <span className="truncate text-[10px] text-muted-foreground/80">· {p.note}</span>
                     </div>
@@ -120,10 +122,13 @@ export function ActiveCardsWidget({
                       <span className="truncate font-semibold text-foreground">{r.full_name}</span>
                       <span className="flex-shrink-0 text-[10px] text-muted-foreground">{formatShortDate(r.entry_at)}</span>
                     </div>
-                    <div className="mt-1 flex items-center gap-1.5">
-                      <span className="inline-flex items-center gap-1 font-mono text-[10px] font-bold px-1.5 py-0.2 rounded bg-primary/10 text-primary border border-primary/20">
-                        <ScanLine className="size-2.5" />
-                        {r[CARD_BARCODE_FIELD[type]] ?? '—'}
+                    <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                      <span className="inline-flex max-w-full flex-wrap items-center gap-1 font-mono text-[10px] font-bold px-1.5 py-0.2 rounded bg-primary/10 text-primary border border-primary/20">
+                        <ScanLine className="size-2.5 flex-shrink-0" />
+                        <span className="break-all">{String(r[CARD_BARCODE_FIELD[type]] ?? '—')}</span>
+                        {r[CARD_BARCODE_FIELD[type]] && (
+                          <CopyCodeButton code={String(r[CARD_BARCODE_FIELD[type]])} label={`Salin kode kartu ${r.full_name}`} className="px-0.5" />
+                        )}
                       </span>
                       {/* Security's cards and the Lobby's are two sets: say whose this one is. */}
                       {r.entry_path && <span className="truncate text-[10px] text-muted-foreground/80">· {r.entry_path === 'security' && !r.at_work_area ? 'Security' : 'Lobby'}</span>}

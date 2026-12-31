@@ -54,6 +54,8 @@ describe.skipIf(!enabled)('Guest History Database Integration', () => {
       [`${TAG}%`]
     )
     await db.query('DELETE FROM vendor_registrations WHERE company_remark LIKE $1', [`${TAG}%`])
+    await db.query('DELETE FROM guest_companies WHERE name LIKE $1', [`${TAG}%`])
+    await db.query('DELETE FROM guest_people WHERE name LIKE $1', [`${TAG}%`])
   }
 
   async function insertVisit(opts: {
@@ -251,5 +253,36 @@ describe.skipIf(!enabled)('Guest History Database Integration', () => {
     )
     const missingData = await missing.json()
     expect(missingData.company).toBeNull()
+  })
+
+  it('keeps company and guest suggestions after the registration is deleted', async () => {
+    const company = `${TAG} PT Dihapus`
+    const id = await insertVisit({
+      company,
+      fullName: `${TAG} Tamu Dihapus`,
+      idCard: '3171000000000099',
+      picJai: 'Pak Hapus',
+      registeredAt: '2026-05-01T08:00:00+07:00',
+      companions: [{ name: `${TAG} Rombongan Dihapus`, id_no: '3171000000000098' }],
+    })
+    await db.query('DELETE FROM vendor_registrations WHERE id = $1', [id])
+
+    const historyRoute = await import('@/app/api/vendor-registrations/history/route')
+    const companies = await historyRoute.GET(
+      req(`/api/vendor-registrations/history?companiesQ=${encodeURIComponent(`${TAG} PT Dihapus`)}`, 'GET', cookie)
+    )
+    expect((await companies.json()).companies).toContain(company)
+
+    const guests = await historyRoute.GET(
+      req(`/api/vendor-registrations/history?q=${encodeURIComponent(`${TAG} Tamu Dihapus`)}`, 'GET', cookie)
+    )
+    const guestData = await guests.json()
+    expect(guestData.history.some((h: { full_name: string }) => h.full_name === `${TAG} Tamu Dihapus`)).toBe(true)
+
+    const companions = await historyRoute.GET(
+      req(`/api/vendor-registrations/history?q=${encodeURIComponent(`${TAG} Rombongan Dihapus`)}`, 'GET', cookie)
+    )
+    const companionData = await companions.json()
+    expect(companionData.companions.some((h: { name: string }) => h.name === `${TAG} Rombongan Dihapus`)).toBe(true)
   })
 })

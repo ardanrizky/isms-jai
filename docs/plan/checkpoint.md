@@ -55,6 +55,7 @@ Legenda status: `Belum mulai` -> `Dikerjakan` -> `Review` -> `Selesai` -> `Ditun
 | 2026-12-30 | 2, 5 | Keputusan final: Pos Security & Pengaturan Pos dihapus, fungsinya digabung ke Admin Lobby, lalu Admin Lobby di-rename menjadi "Security" | - |
 | 2026-12-31 | 2, 5 | `/security` aktif; hapus halaman/API Pos Security & Pengaturan Pos; redirect route lama; quick register Supplier; scan/return/approval terpadu; role lobby/security diarahkan ke Security; catatan krusial dibuat | - |
 | 2026-12-31 | 6 | Role `section`, migrasi 0051 (akun per section + kolom dept/section/guest_type), laman `/section` (pre-registrasi Visitor/Vendor/Affiliate + daftar tamu section), scoping API per section, tampilan asal section di Security, opsi role Section di Kelola Admin | - |
+| 2026-12-31 | 6 | Autocomplete kiosk Security berbasis direktori tamu (`0055_guest_directory.sql`): saran perusahaan/tamu/rombongan bertahan setelah pendaftaran dihapus | - |
 
 ## Branch & PR
 

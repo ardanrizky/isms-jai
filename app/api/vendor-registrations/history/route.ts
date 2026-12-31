@@ -82,16 +82,20 @@ export async function GET(request: NextRequest) {
       })
     }
 
-    const companiesResult = await query<{ company_remark: string }>(
-      `SELECT DISTINCT company_remark
-       FROM vendor_registrations
-       WHERE company_remark IS NOT NULL AND company_remark <> '' AND company_remark <> '-'
-       ${companiesQ ? 'AND company_remark ILIKE $1' : ''}
-       ORDER BY company_remark ASC
-       LIMIT 100`,
+    const companiesResult = await query<{ name: string }>(
+      `SELECT name FROM (
+         SELECT company_remark AS name
+         FROM vendor_registrations
+         WHERE company_remark IS NOT NULL AND trim(company_remark) NOT IN ('', '-')
+         UNION
+         SELECT name FROM guest_companies
+       ) c
+       ${companiesQ ? 'WHERE name ILIKE $1' : ''}
+       ORDER BY name ASC
+       LIMIT 500`,
       companiesQ ? [likePattern(companiesQ)] : []
     )
-    const companies = companiesResult.rows.map((r) => r.company_remark)
+    const companies = companiesResult.rows.map((r) => r.name)
 
     if (companiesQ) {
       return NextResponse.json({ history: [], companions: [], companies })
@@ -102,47 +106,62 @@ export async function GET(request: NextRequest) {
     }
 
     const pattern = likePattern(q)
-    const [historyResult, companionsResult] = await Promise.all([
-      query<{ full_name: string; id_card: string; company_remark: string; pic_jai: string; vehicle_plate: string | null; visits: string }>(
-        `SELECT full_name, id_card, company_remark,
-                (array_agg(pic_jai ORDER BY registered_at DESC))[1] AS pic_jai,
-                (array_agg(vehicle_plate ORDER BY registered_at DESC) FILTER (WHERE vehicle_plate IS NOT NULL))[1] AS vehicle_plate,
-                count(*)::text AS visits
+    const peopleResult = await query<{
+      full_name: string
+      id_card: string
+      company_remark: string
+      pic_jai: string
+      vehicle_plate: string | null
+      visits: string
+    }>(
+      `WITH live AS (
+         SELECT full_name AS name, id_card, company_remark, pic_jai, vehicle_plate, registered_at
          FROM vendor_registrations
-         WHERE full_name ILIKE $1
-         GROUP BY full_name, id_card, company_remark
-         ORDER BY min(registered_at) ASC, full_name ASC
-         LIMIT 8`,
-        [pattern]
-      ),
-      query<{ name: string; id_no: string; company_remark: string; visits: string }>(
-        `SELECT name, id_no,
-                (array_agg(company_remark ORDER BY registered_at DESC))[1] AS company_remark,
-                count(*)::text AS visits
-         FROM (
-           SELECT c.name, c.id_no, vr.company_remark, vr.registered_at
-           FROM registration_ids c
-           JOIN vendor_registrations vr ON vr.id = c.registration_id
-           WHERE (c.name ILIKE $1 OR c.id_no ILIKE $1)
-             AND c.name IS NOT NULL AND c.name <> ''
-             AND c.id_no IS NOT NULL AND c.id_no <> '' AND c.id_no <> '-'
-           UNION ALL
-           SELECT vr.full_name AS name, vr.id_card AS id_no, vr.company_remark, vr.registered_at
-           FROM vendor_registrations vr
-           WHERE (vr.full_name ILIKE $1 OR vr.id_card ILIKE $1)
-             AND vr.full_name IS NOT NULL AND vr.full_name <> ''
-             AND vr.id_card IS NOT NULL AND vr.id_card <> '' AND vr.id_card <> '-'
-         ) s
-         GROUP BY name, id_no
-         ORDER BY min(registered_at) ASC, name ASC
-         LIMIT 8`,
-        [pattern]
-      ).catch(() => ({ rows: [] as { name: string; id_no: string; company_remark: string; visits: string }[] })),
-    ])
+         WHERE full_name IS NOT NULL AND trim(full_name) <> ''
+         UNION ALL
+         SELECT c.name, c.id_no, vr.company_remark, vr.pic_jai, vr.vehicle_plate, vr.registered_at
+         FROM registration_ids c
+         JOIN vendor_registrations vr ON vr.id = c.registration_id
+         WHERE c.name IS NOT NULL AND trim(c.name) <> ''
+       ),
+       matched AS (
+         SELECT name, id_card, company_remark, pic_jai, vehicle_plate, registered_at,
+                1::bigint AS row_visits, registered_at AS first_seen_at
+         FROM live
+         WHERE name ILIKE $1 OR id_card ILIKE $1
+         UNION ALL
+         SELECT d.name, d.id_card, d.company_remark, d.pic_jai, d.vehicle_plate, d.last_visit_at,
+                d.visits::bigint, d.first_seen_at
+         FROM guest_people d
+         WHERE (d.name ILIKE $1 OR d.id_card ILIKE $1)
+           AND NOT EXISTS (
+             SELECT 1 FROM live l
+             WHERE lower(trim(l.name)) = lower(trim(d.name))
+               AND lower(trim(COALESCE(NULLIF(l.id_card, ''), '-'))) = lower(trim(d.id_card))
+           )
+       )
+       SELECT (array_agg(trim(name) ORDER BY registered_at DESC))[1] AS full_name,
+              (array_agg(id_card ORDER BY registered_at DESC))[1] AS id_card,
+              (array_agg(company_remark ORDER BY registered_at DESC))[1] AS company_remark,
+              (array_agg(pic_jai ORDER BY registered_at DESC))[1] AS pic_jai,
+              (array_agg(vehicle_plate ORDER BY registered_at DESC) FILTER (WHERE vehicle_plate IS NOT NULL))[1] AS vehicle_plate,
+              sum(row_visits)::text AS visits
+       FROM matched
+       GROUP BY lower(trim(name)), lower(trim(COALESCE(NULLIF(id_card, ''), '-')))
+       ORDER BY min(first_seen_at) ASC, lower(trim(name)) ASC
+       LIMIT 100`,
+      [pattern]
+    )
+    const guests = peopleResult.rows.map((r) => ({ ...r, visits: Number(r.visits) }))
 
     return NextResponse.json({
-      history: historyResult.rows.map((r) => ({ ...r, visits: Number(r.visits) })),
-      companions: companionsResult.rows.map((r) => ({ ...r, visits: Number(r.visits) })),
+      history: guests,
+      companions: guests.map((r) => ({
+        name: r.full_name,
+        id_no: r.id_card,
+        company_remark: r.company_remark,
+        visits: r.visits,
+      })),
       companies,
     })
   } catch (error) {
